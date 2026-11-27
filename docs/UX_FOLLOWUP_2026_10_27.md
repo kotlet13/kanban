@@ -461,3 +461,117 @@ SMTP, HTTP, MySQL ali MariaDB testi. V tem sklopu ni gradenj, namestitev,
 sprememb telefonov, produkcije ali obstoječega testnega strežnika. Telefona še
 27d69c3, testni strežnik še cd80678. Za novo zavrnitev je naslednji korak po
 naročilu uporabnika posodobitev testnega strežnika in obeh aplikacij.
+
+
+## Namestitev zavrnitve: testni strežnik in oba telefona, 27. oktober
+
+Na uporabnikovo naročilo so vse tri testne namestitve na42e79db. Root vodi
+strežnik in neodvisni pregled; ločena Sol6.1/high podagenta gradita/nameščata
+Android in iOS. Noben naš zagon aplikacij, poslovni RPC ali ponovitev že
+uspešnih scenarijev. Nova zavrnitev na napravah še čaka uporabnika.
+
+Strežnik18801: hladna zasebna kopija trenutnih podatkov/izvora/TLS/konfiguracije,
+štiri PHP datoteke posodobljene. Celoten plugin exact trenutni HEAD. Pred/po
+healthchecku225tabel in DDL/schema23 ter serverId enaki, ključi/TLS/config enaki.
+Public HTTPS capabilities200 z invitationDecline=true in recipientSearch=true.
+Isti kontejnerji/slike spet delujejo, drugi Docker projekti nespremenjeni.
+Brez spremembe sheme ali podatkov. Dokazi server/result.json v spodnji mapi.
+
+Samsung: istaQA/UID10292/podpis/native/CA.20nepredpomnilniških datotek131.249.490B
+exact pred/po, originalni Play APK+metapodatki enaki. Ena install-r, nič zagonov.
+Končni APK9c7d55da58b7222e02143657f1a8204040e8efbc35fcc4bf54fedcd70e44fd07,
+106.524.257B. Dve gradnji20,04s+12,02s: prva imela stare diagnostične allowliste;
+root izrecno naroči drugo po dodanih novih oznakah operacije/kod (ni ponovitev
+poslovnega testa ali popravljanje produkta). Prvi paket nikoli nameščen,
+njegov hash/rezultat ohranjen; podvojen APK odstranjen.638root/641staged hashov
+potrjenih. Analiza36vhodov0errors0warnings42infos; nato samo spremenjeni dve
+diagnostični datoteki brez ugotovitev.725obnovljivih cache datotek1.315.342.895B
+odstranjenih, končni paket/izvor/kopija/evidence ohranjeni.
+
+iPhone: istaQA/cert/profil/Keychain/native/CA.4datoteke trezorja14.279.046B enake
+v prvotni, sveži, neposredno pred in po kopiji; originalni metapodatki enaki.
+Ena archive72,12s, ena namestitev, nič zagonov. AOT3936e8612152638212e1e48e77cdb4e9c2cdbd6719beee801978d937b32e65b6.
+649root/652staged hashov potrjenih. QA generator je sprva izpustil obstoječo
+qaMobileSyncSourceFiles konstanto: analizaFAIL1, popravek, analizaPASS2
+(0errors0warnings10infos), šele nato edina gradnja. Prvi prednamestitveni pregled
+ustavljen zaradi znova tekočega QA procesa; vzrok ponovnega zagona ni potrjen.
+Normalno zaprt samoQA, nova stabilna kopija enaka prvotni, root ponovno preveri;
+drugi preflight uspe, edina namestitev uspe. Nobene obnove kopije/rebuilda/failed
+install. Odstranjenih934.545.571B lastnega derived cache; archive/dSYM/izvor in
+obe kopiji ohranjeni.
+
+Diagnostika ima novi ločeni invitation_decline namespace/tag na obeh platformah
+in ohranjenih pet časovnih oznak povabil. Nov decline op je prepoznan na obeh;
+Android prepozna tudi nove štiri kode v vseh ustreznih allowlistih. iOS splošni
+kodni seznam jih pozna, starejši HTTP failure filter pa novo kodo lahko zapiše
+kot other; operacija/status/trajanje ostanejo. To je zapisana diagnostična
+omejitev, brez obljube, da vsak UI failure sproži splošni failure observer.
+
+Dokazi in bralniki: `build/qa/mobile-invitation-decline-20261027/`, final-result,
+{android,ios}/final-summary in server/result. Po uporabnikovem preizkusu:
+- `python3 build/qa/mobile-invitation-decline-20261027/android/read_diagnostics.py`
+- `python3 build/qa/mobile-invitation-decline-20261027/ios/read_diagnostics.py --after-user-test`
+
+Produkcija in originalna Samsung aplikacija nedotaknjeni. Naslednje uporabnik
+odpre obeQA, počaka na zagon ter na novem nesprejetem povabilu preveri Zavrni
+povabilo/brez Nadaljuj lokalno. Starih sprejemov/CRUD ne ponavljati.
+
+
+## Uporabnikova potrditev in zaključna izdajna preizkusa
+
+27. oktober: uporabnik po namestitvi42e79db potrdi zavrnitev povabila,
+deljenje in odvzem pravic kot uspešne. To je uporabniški mobilni PASS,
+ne nova avtomatska meritev. Prejšnji status RuntimeDeclinePENDING je s tem
+zaključen. Ostajata dejanska nadgradnja stare javne izdaje in sveža mobilna
+obnova z datoteko. Bralni pregled obstoječih dokazov in omejeni načrt sta v
+[RELEASE_UPGRADE_RECOVERY_2026_10_27.md](RELEASE_UPGRADE_RECOVERY_2026_10_27.md).
+Ni novih testov ali posegov v naprave/strežnike.
+
+## 28. oktober — javna Android32: obnovitvena datoteka brez končnice
+
+Uporabnik po javni nadgradnji pride do zaščite računa; po izbiri datoteke
+čarovnik pokaže splošni `accountRecoveryFailed`. Bralni pregled priključenega
+S25 potrdi Play `si.triparna.jivie` 1.11.0/32, zaslon AccountCryptoWizard
+s shranjevanjem in potrditvijo datoteke (prepared, ne pending). PID-dnevnik
+ne vsebuje konkretne ujete izjeme; ni trditve o runtime stack trace.
+
+Uporabnik je datoteko preimenoval v `jivie-org`. Dejanska datoteka v Download
+nima končnice; omejen pregled samo vrste/velikosti/ujemanja strežnika potrdi
+509 bajtov, account/v1, produkcijski SID. Ključi niso izpisani ali shranjeni
+na Mac. Android MainActivity.kt:176 zahteva dovoljeno končnico pred branjem
+vsebine; izbrano ime zato deterministično zavrne z generičnim `file_io`.
+To ni dokaz neuspešne strežniške migracije ali izgube podatkov.
+
+Naslednji korak: preimenovati isto datoteko v `jivie-org.jivie-recovery`
+in jo enkrat izbrati v istem čarovniku. Uspeh inicializacije še ni potrjen.
+Predlog nadaljnjega popravka: pri shranjevanju ohraniti/dodati končnico tudi
+ob preimenovanju in pri uvozu prikazati specifično, uporabno sporočilo.
+Validacije vsebine, povezave z računom in kriptografskih dokazov ostanejo.
+V tej diagnostiki ni ponovnega šifriranja, potrjevanja ključa, namestitve,
+posega v bazo, strežnik ali spremembe obnovitvene datoteke.
+
+Nadaljevanje istega primera: po ponovnem shranjevanju/izbiri se na živem
+zaslonu pojavi »Preveri in nadaljuj čakajočo zahtevo«; prejšnja ovira uvoza
+je presežena, inicializacija pa še ni potrjena. Kartica računa izrecno kaže
+»Naslov še ni nastavljen« in »Naslov še ni potrjen«. Strežniški
+NativeConnectedWritePolicy pred začetnim crypto2 zapisom zahteva potrjen
+e-poštni naslov. Naslednji uporabnikov korak je nastavitev/potrditev e-pošte,
+nato nadaljevanje iste čakajoče zahteve; brez novega ključa ali obnove po
+konfliktu. Generično sporočilo tu ne razloži potrebnega dejanja dovolj jasno.
+
+Isti javni Android32, po uporabnikovi potrditvi e-pošte in enem nadaljevanju
+čakajoče zahteve: neposreden živi pregled zaslona potrdi »Potrjen naslov«
+in »Obnovitev računa in ključi te naprave so pripravljeni«. Napaka ni več
+prikazana; na voljo je »Nadaljuj pripravo zaščite«. To potrjuje zaključek
+priprave računa na tej napravi, NE še migracije prostorov ali FILE obnove
+na novi napravi. Naslednji korak je odprtje priprave zaščite prostorov.
+
+Naslednji zaslon CryptoMigrationWizard: začetno preverjanje in uporabnikov
+enkratni »Ponovi preverjanje« vrneta splošni »Korak ni končan«. Neposredni
+pogled po ponovitvi potrdi isto napako, ne uspeha. Seznam kandidatov je
+prikazan, stanje prvega prostora Dom pa ni potrjeno. _discover nastavi
+kandidate pred inspect; _scope ob manjkajočem stanju izpiše pripravljanje
+in »Drugi lastnik ...«, zato to NI dokaz dejanskega čakanja na drugega
+lastnika. Bralni PID-logcat zajem brez dodatnega sprožanja; izpisanih ključev
+ali poslovnih vsebin ni. Nadaljnjih ponovitev uporabniku ne naročamo;
+potrebna je diagnoza konkretne izjeme pri preverjanju prostorov.

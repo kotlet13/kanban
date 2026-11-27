@@ -1,5 +1,38 @@
 # Jivie
 
+**22. november — fizični preizkus Mac → iPhone.** iPhone je prejel sistemsko
+obvestilo za novo dodelitev v `test_gosp`. Klik v zvončku je odprl pravo
+opravilo v 58,657 ms z nič zahtevami HTTP. Gre za eno odpiranje pri mirujoči
+sinhronizaciji. [Potek in primerjava s prejšnjo meritvijo](docs/TASK_REMINDER_RECIPIENTS_2026_11_05.md#22-november--fizično-odpiranje-opravila-iz-zvončka).
+
+**22. november — lokalni preizkus sinhronizacije.** Vsi štirje zadnji testi
+so uspeli. Popravljeni test ročne sinhronizacije je v enem zagonu potrdil, da
+uspeh počisti prejšnjo napako in da izpad povezave vrne `network`.
+[Izid popravljenega testa](docs/LOCAL_INTEGRATION_FIXES_2026_11_16.md#popravljeni-test-ročne-sinhronizacije).
+
+**16. november — lokalna popravka po Mac pregledu:** SQLite migracija 12 odpravi
+neskladje razloga nadgradnje politike; koordinator loči sinhronizacijo starega
+in novega računa. 37 ciljnih kontrol PASS, štiri popravljene kontrole še čakajo
+na izrecno izjemo za ponovitev po STOP3. Analiza: 0 napak/opozoril, 650 informacij.
+Brez namestitve ali posegov v iPhone/produkcijo.
+[Popravki, dokazi in preostale omejitve](docs/LOCAL_INTEGRATION_FIXES_2026_11_16.md).
+
+**14. november — skupno lokalno preverjanje na Macu:** 438 različnih kontrol
+PASS, 8 FAIL, 1 BLOCKED in 2 SKIP; analiza brez napak/opozoril, 650 informacij.
+Dejanski lokalni HTTP potrdi vrt formata 4 med dvema računoma, finančni izračun
+in odprtje shranjenega obvestila brez HTTP. Nepodpisana Mac gradnja uspešna;
+brez zagona/namestitve in brez iPhone testa. Odprta je potrjena obstoječa SQLite
+napaka obnove zavrnjenih zapisov ter več testnih/migracijskih kontrol.
+[Celotni izidi in meje](docs/LOCAL_INTEGRATION_MAC_2026_11_14.md).
+
+**13. november — finančni pregled po mesecih in letih, lokalno:** osnovni
+pregled ima strnjene mesece v razponu ±6 mesecev, zložljiva leta in izbiro celega
+koledarskega leta. Prihodki, odhodki, načrtovani del ter končno/pričakovano stanje
+so jasno ločeni; razlage so za vprašajčkom. Osebni, skupni in zbirni pregled
+uporabljajo isto strukturo. 97 ciljnih kontrol PASS, ciljna analiza brez ugotovitev.
+[Izvedba in meje](docs/FINANCE_OVERVIEW_2026_11_13.md). Preizkus na uporabnikovem
+Macu in fizičnem iPhonu še sledi; brez namestitve ali objave.
+
 **20. oktober — manj ponavljanja dokazil pravic pri financah:** zaporedna
 branja istega prostora uporabijo isto preverjeno podlago s prvotno
 petsekundno mejo. Testni cikel: 54 → 47 HTTP zahtevkov, 13 → 6 snapshotov
@@ -277,6 +310,9 @@ Podrobnejši [pregled kode in že narejenih sprememb](docs/CODEBASE_AUDIT.md) lo
 [Lokalni arhiv starega sistema](docs/LEGACY_ARCHIVE.md) opisuje izveden zajem, rezultate primerjave z bazo, samostojen pregledovalnik in meje popolnosti. Zasebni izvozi ostajajo zunaj repozitorija. Orodje za ponovitev postopka je v `tools/legacy_archive/`.
 
 **Vrt:** interna izdaja vsebuje lokalne vrtove, grede, sezone in zasaditve. Nova nadgradnja v izvoru doda pripadnost gospodinjstvu in izbirno sinhronizacijo; stare vrtove uporabnik dodeli izrecno. Lokalna schema 8 ohrani stare zapise, prenosna kopija 4 pa bere tudi različice 1–3. [Dosedanja izvedba](docs/GARDEN.md), [nova integracija in meje](docs/SPACES_UPGRADE_IMPLEMENTATION.md).
+
+**13. november — Vrt v enem prizoru, lokalna izvedba:** neposredno risanje gred, postavljanje rastlin in vrst, samodejni lokalni zapisi, razveljavitev ter vrtnarski dosežki. Podrobnosti ostanejo na istem zaslonu. Novi položaji uporabljajo vrtni dokument4; skupni vrt potrebuje posodobljene odjemalce. Izvedba in ciljni testi so opisani v [Vrtu](docs/GARDEN.md#vrt-kot-en-prizor--13-november-2026); nova native namestitev ali objava še ni izvedena.
+
 
 **Projektno načrtovanje:** faze in mejniki, mesečni koledar intervalov opravil, ocene ur in razpoložljivost ter trajno merjenje časa Play/Pause. Strošek pri opravilu uporablja isti finančni vnos; načrtovani datum sledi roku, plačilo ostane ločeno. [Dokončanost in dokazi](docs/UPGRADE_IMPLEMENTATION.md).
 

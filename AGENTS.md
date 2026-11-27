@@ -1,3 +1,258 @@
+23. november — **Nakupi na fizičnem iPhonu 11 po optimizaciji aplikacije.**
+En klik na `+` za Mango v »TEST nakupi 23-11« na obstoječem produkcijskem
+strežniku. Od klika do uspešnega odgovora na podpisani zapis 2,441 s, od
+odgovora do prvega zelenega oblačka 3,559 s, skupaj 6,000 s. Po odgovoru
+21 zahtev (prej 24), en prenos zapisov (prej dva). Prva meritev s Kivi test
+je na zrcaljenem zaslonu trajala 6,72–7,11 s. Nova uporablja uro v aplikaciji.
+Po zagonu je bil seznam pred dodatkom v stanju »Spremembe računa preverjene«.
+Lokalni PHP z dvema podpisanima računoma je potrdil običajni nakup, sočasni
+nakup drugega člana v istem krogu in zavrnitev po odvzemu članstva tik pred
+oddajo. Zavrnjeni osnutek je ostal na napravi. Sprememba je odjemalska.
+Na diagnostičnem iPhonu je Jivie 1.11.18 (50); šest datotek baze in nastavitev
+se je po nadgradnji ujemalo s kopijo. Dokazi v
+`build/qa/shopping-sync-optimization-20261123/outcome.json` in
+`build/qa/shopping-coordinator-ab-20261123/outcome.json`.
+
+22. november — **Popravljeni četrti test ročne sinhronizacije PASS.**
+Uporabnik je odobril popravek pričakovanja in en sam ciljni zagon. Uspeh
+počisti prejšnjo napako, ob izpadu repozitorij in krmilnik javita network.
+Zadnji izidi tega sklopa so 41 različnih PASS. Zgodovinski FAIL je ohranjen.
+Dokaz build/qa/integration-followup-20261122/manual-network-corrected-result.json.
+
+22. november — **Fizični preizkus dodelitve v test_gosp PASS.**
+Po eni ohranitveni nadgradnji diagnostičnega iPhona 11 na aktualni 1.11.18 (50)
+je bila ena nova dodelitev poslana z obstoječega testnega Mac računa. Vseh šest
+datotek Documents/Preferences se je pred prvim zagonom ujemalo s hladno kopijo.
+Sistemsko obvestilo opaženo najpozneje 30,84 s od klika Shrani. Ikona aplikacije,
+zvonček, en klik na novo vrstico in pravo opravilo. Prvi Flutterjev izris
+58,657 ms, 0 HTTP, 0 prekrivajočih se zahtev, sync ob kliku in izrisu neaktiven.
+239 dogodkov brez izpustov. Izid omejen na ta klik. Prejšnji izid ločene
+avtomatske kontrole ročnega synca ostaja FAIL. Dokazi
+build/qa/iphone-opening-physical-20261122/outcome.json in
+docs/TASK_REMINDER_RECIPIENTS_2026_11_05.md.
+
+22. november — **Štirje odobreni dodatni zagoni. Trije PASS in en FAIL.**
+Vsak test je bil izveden enkrat. Tri kontrole stanja in menjave računa PASS.
+Pri ročnem syncu se prejšnja napaka na uspehu počisti. Po simuliranem izpadu
+kontrola na vrstici 183 pričakuje null, krmilnik objavi network. Sorodna
+kontrola za zaključen prenos pričakuje network. Skupaj 40 različnih PASS
+in 1 FAIL. Dokazi build/qa/integration-followup-20261122 in dopolnitev
+docs/LOCAL_INTEGRATION_FIXES_2026_11_16.md.
+
+16. november — **Lokalna neskladja popravljena; 37 ciljnih PASS, štiri preverjanja čakajo.**
+User »ok odpravi neskladja«. Schema12: dovoli definitive_rejection+record_policy_upgrade,
+11→12 atomic table copy, old signed requests unchanged; strict unknown reason/uniqueness.
+Coordinator identity: new account waits old completion then own epoch-checked sync;
+no inherited old result/lost demand. 4productfiles, no auth/signature weakening.
+Projection fixture missing head-bound payment checkpoint + interruption stage fixed;
+8cursorPASS incl5oldFAIL. Policy3PASS incloldCHECKFAIL; diskmigration2PASS inclrollback.
+Background3PASS inclprioridentitytimeout+BLOCKED. Store/schema6/controller/status18PASS;
+status2morePASS +schema5PASS:37distinctPASS. Extra3status last executedFAIL, final
+fixturefix written NOTRERUN; R3 orchestration Pythonfailed but teststillran unchanged,
+counted/preserved, NO4th. R1timedout status gate→exactflutter_tester92640TERM;
+finallyrelease added. Manualsync oldSTOP3 FakeTransportcastfixed NOTRERUN.
+Asked explicit exception for one run EACH of these4; pending user answer.
+Fullanalyze0errors0warnings650infos(exit1); 0newbuild/install/native/HTTP/iPhone/
+Keychain/prod/store/commit/push. OldgardenSTOP3 untouched. Nov14Macartifactstale.
+Evidence build/qa/integration-fixes-20261116; docsLOCAL_INTEGRATION_FIXES_2026_11_16.
+Old histories preserved; NOT releaseREADY; finish4pending checks thennativeMac.
+
+14. november — **Skupni lokalni Mac pregled: izveden, odprte napake; iPhone nedotaknjen.**
+User izrecno prvi skupni korak+lokalni Mac testi, iPhone pozneje. Frozen2270,
+49Flutterfiles/449distinct:438PASS/8FAIL/1BLOCKED/2optinSKIP; historical garden
+feedback STOP3 izločen/neponovljen. R1 428PASS19FAIL2SKIP, samo ciljne ponovitve;
+vsi izidi ohranjeni. 13test/toolmaintenancefiles,0productchanges. Celotenanalyze
+17errors2warnings→0errors0warnings650infos(exitnonzero),l10n+locksbyteexact.
+Potrjen PREEXISTING HEAD bug: reauthorizeRejectedPolicyBatch reason
+record_policy_upgrade vs SQLite CHECK definitive_rejection; NIpopravljen.
+5projectioncursorFAIL crypto_reconciliation_required/cursor,causeneugotovljen;
+1accountswitchtimeout+teardown gate;exactsnapshotflutter_testerTERM,1sibling
+BLOCKED. IndependentmanualsyncR3FAIL stale FakeTransportcast(actualcoordinated),
+NO4th. DesktopmenuR2ambiguous→R3PASS;gardenNavR2missingimport→R3PASS640/720;
+focusdeadlineR3PASS30s;oldPASS noextra. PHP522+128PASS2, R1mountautoloadFAIL.
+Newretained2accountCLONE realPHPHTTP/SQL/signedE2EE+syntheticsecurestore:
+R1sync+garden4placementspeer+finance100-12.34=87.66PASS, cachedopenFAIL due
+oldconfig accountChangeVersions=[]/missingcursorkey. Private synthetickey added,
+R2sync+cachedavailable0HTTP PASS; priorgarden/financewritesNEreplayed.
+Original7seedhashsame, FCMoff/noSMTP/APNs/workers,containerstoppedheld.
+MacreleaseR1signinggateFAIL;R2explicitUNSIGNEDxcodePASS,sameproductDart/locks,
+com.example.kanban1.11.18(50),AOTc31b24fe…b74b4;0install/launch/nativeKeychain.
+2widgetPNGsinspected,notnative/emojiunproven. 0iPhone/prod/store/commit/push.
+Evidence build/qa/integration-mac-20261114/outcome.json +test-ledger/logs/manifests;
+private JivieTestAccounts/20261114-local-integration;docsLOCAL_INTEGRATION_MAC_2026_11_14.
+FirstreviewcompleteNOTreleaseREADY;nextSQLitefix+unresolvedcontrols thennativeMac.
+
+13. november — **Vrt: enoten igriv prizor lokalno implementiran; brez namestitve.**
+User izrecno »Super. Implementiraj to idejo«: neposredno risanje/premik/resize
+na enem zaslonu, točke/vrste zasaditev, kontekstni paneli, autosave+undo/redo,
+letne sezone/kopiranje, vrtnarski dnevnik/dosežki/cvetje+metulj/kratek odziv.
+Nov vrt brez vzorcev/izmišljenih mer; samo odprtje ne piše. Privzeto načrt,
+»Posajeno danes« izrecno doda datum. Geometrija ostaja skupna sezonam.
+Format4 placement znotraj grede; stare2/3 ohranjene, backup/restore/monotonic
+undo. E2EE record6, starejši klient v4 varno zavrne; plaintext legacy ni dovoljen.
+Serial local commits/exactrevision/ownACK/coalescing, failure draft+explicitretry,
+no remote overwrite, identity/access/deletion hides; read-only archive.
+106distinctPASS (69new+37adapted), realSQL/local+shared synthetictransport,
+widgets320/390/1280; no realHTTP/nativeE2E. 1feedbackcaptureNOT_PASS/STOP3:
+R1realtimerfixture,R2FakeAsyncSQL,R3painting invariant late debugDisableShadows
+restore; innerfinally fixed NOTRERUN/no4th. FinalPNGs inspected; emoji native
+unproven by testfonts. Targetanalyze0issues; fullrepo17errors2warnings650infos
+outsidegarden, existing unrelated files. Fullfailed/unknownhistory preserved.
+Evidence build/qa/garden-redesign-20261113/outcome.json + garden-autosave-20261113
++ garden-concept-20261113. DocsGARDEN/POST_RELEASE_IMPROVEMENTS/README updated.
+0releasebuild/install/device/prod/store/commit/push; otherchatsdirtywork preserved.
+
+13. november — **Finance: mesečni/letni pregled lokalno pripravljen; fizični test še sledi.**
+User v ločenem chatu naroči finance, samo lokalno; Mac+iPhone review ob vrnitvi,
+pred objavo. Privzeto13mesecev(-6/tekoči/+6), meseci strnjeni, leta zložljiva;
+Celo leto12mesecev, delno leto označeno. Prihodki/odhodki+načrtovani del po valuti;
+closing iz vseh prejšnjih denarnih premikov/začetnih stanj, odprto/prihodnje
+pričakovano; neznano/nepopolno/filter→neto brez izmišljenega stanja. Osebno/shared/
+projekt/Vsi ista komponenta; Vsi zapisi ohrani stare urejevalnike in nedatirane.
+Razlage help overlay, filtri/računi/načrt/plačila razširljivi. Rule previews
+read-only/current-forward/dedup, brez širjenja materializacije/opomnikov.
+Typed scope+entry/transfer identity, cash1pass/accountindex, old guards preserved.
+97distinctPASS(40new/57existing-adapted), analyze0issues; realwidgets synthetic
+320/390/1280+large-text, NEnative. Failedfixturehistory/outcome.json ohranjen,
+max3executions/issue; compile-only issue ločen. Docs FINANCE_OVERVIEW_2026_11_13;
+evidence build/qa/finance-overview-20261113.0build/install/device/server/prod/store/
+commit/push. Sočasni opomniki/push ohranjeni; skupniARB gen vključuje oba tokova.
+
+13. november — **Dostop prek koordinatorja: lokalna nadgradnja in nepodpisana iOS gradnja PASS.**
+User izrecno sprejme cached last-known access do koordinatorjeve spremembe; local
+work med odsotnostjo/lockedMac, physicaltest ob vrnitvi. Retained read evidence
+preživi background/network/rate-limit; kratke crypto operacije/lifecycle/pins/
+writefreshness ostanejo. Inbox open/group/read/preferences/reminders ne retire
+vseh dovoljenj; session/device denial global tudi s scopeId. Local opener exact
+account/epoch/durable session+scope+restore/financecomplete/inbox identity+revision/
+shoppingparent,0HTTPhit tudi med blocked sync; missing/newer fallback. UI zapre
+ob odvzemu/unknownpolicy/deletion/archive/identity; blockedviewer read allowed.
+Native samo prej potrjena completecachedgroup+exactIDs+lokalni podatki; neznana
+skupina še network, pushpayloadunchanged.62targetedPASS (59new+3adapted), actual
+SQL/repository+synthetictransport/admission, outage signedowndirectory; NEnative/
+realHTTPE2E. Failedfixturehistory v outcome.json, noben issue čez3 attempts.
+Analyze0errors0warnings/89oldinfos; newtests0issues.1unsigned iOSarchivePASS,
+668frozen/rootexact,8productdelta vsinstalled50,samebundle1.11.18(50)/locks/private
+config; diagnosticON; AOT786ec5e6…7589be8. NOsign/install/device/prod/store/commit/
+push. Za vrnitev podpis+ohranitvena nadgradnja in1fizična meritev; instantNOTproven.
+Evidence build/qa/change-driven-access-20261113; docsTASK_REMINDER_RECIPIENTS final.
+
+8. november — **Fizični test po optimizaciji PASS: 3,004 s in Usklajeno.**
+User »Pa dej tut stestiri«. SameinstalledAOT7443366e…423a90/diagnostic50.
+1newMacassignedtask TEST HITROST08-11 Pooptimizaciji, AnzeTest only/test_gosp;
+MacSynced0/0/0; nativeiOSbanner received; icon(notpush)→bell→1newinboxrowtap.
+Exacttask/title/notes/assignee/creatorPASS. Monotonic tap→taskFlutterframe3003.883ms
+vs5772.019baseline (~48%shorter in this pair),260events/0dropped.13HTTPvs18,
+allPASS/sum2042.325ms;3authoritysnapshotvs5/sum1569.453ms. observeScope218.341ms
+vs2278.706baseline. Some individual networkcalls alsofaster, NOTallgainproven
+solelycode/statisticalguarantee. Icon→bell9.691s→row16.356s (toolroundtrips), no
+deliberatewaitsync; syncAtTap/framefalse/0otherHTTPoverlap. Initialbusyoverlap
+NOTtested. FinalUIUsklajeno/data17:29/check17:29,0pending0conflict0held; no manual
+sync/reminder/resend/secondopen. PhoneDeviceHubLock+blackPASS. Export/reportPASS1.
+0newbuild/install/productchange/serverdeploy/store/commit/push; onlydocs/evidence.
+Evidence build/qa/iphone-opening-fix-physical-20261108; private JivieTestAccounts/
+20261108-opening-fix-physical; docsTASK_REMINDER_RECIPIENTS finalsection.
+
+8. november — **Oba popravka nameščena na fizični iPhone.**
+User explicit »Namesti ga na iphone«.1isolatedarchive,668root/frozeninputsexact,
+only2productdelta vs installeddiagnostic50:accessreview+pullcompletiongroup.
+Same1.11.18(50)/bundle/cert/profile/entitlements/devAPNs/Firebase/locks;
+AOT7443366e…423a90,148files41879407B. VerifierR1optionalcodesignargsyntaxFAIL,
+R2sameartifactPASS/no rebuild. Freshapp/PIDboundterminate+absence; coldbackup
+6files2242451B outsideGit,1inplaceinstall2026-11-08T16:25:29.904590Z;
+6filesbyteexactDocuments/Preferencesbeforefirstlaunch,normalbundleversionconfirmed.
+0launch/manualsync/newtask/reminder/nativeafterfixtiming/serverdeploy/store/
+commit/push/Keychainexport/reset. Runtime speed+syncstatus stillPENDING;
+installedartifact NOW includes both fixes. Evidence build/qa/iphone-opening-fix-
+20261108; private JivieTestAccounts/20261108-opening-fix-install.
+
+8. november — **Odpiranje optimizirano lokalno; napačni missing za terminalni prostor popravljen.**
+User optimize checks/sameprotection+unconfirmed sync. _pullVerified tail groups
+readContext/reusable/observe in withVerifiedOperation after publisher; existing
+write/fresh reverify, signatures/coordinates,5s originalclock/session/pin/lifecycle
+invalidation unchanged. New local tail3reads share1snapshot, no native speed claim.
+Fresh iPhone Documents copy→offline queryOnly/AEAD/quickcheck/hashpreservationPASS1;
+nonatomic live copy. Exactly1 scope_reconciliation=missing belongs old confirmed
+terminal deleted+revoked scope; active test_gosp finance_complete1/domainscomplete1.
+_reviewAllAccess recreated missing for router-omitted terminal deletion. Now exact
+raw deletedANDrevoked + not newpending + omitted removes only missing, preserves
+other debt/all scopedata/queues. No fakegreen or generic debtclear.
+14newPASS:access6/completion8; accessR1deletedOnly parser derivesrevoked exposed→
+rawflagsfix/R2PASS, terminal rerun justified changedguardPASS; completionR1identity
+real earlier DirectoryException→expectedcodefix/R2PASS plus2newnegativePASS.
+RealSQL/signedcheckpoint/publisher/operationmemo+synthetictransport/admittedscope
+seams, stopbefore lifecycle/observationpublication; NOTfullE2E/native latency.
+Analyze newtest/access0issues,router0errors0warnings11oldinfos. Evidence
+build/qa/notification-opening-optimization-20261108; private JivieTestAccounts/
+20261108-opening-optimization; docsTASK_REMINDER_RECIPIENTS finalsection.
+0build/install/newtask/reminder/manualsync/serverdeploy/store/commit/push.
+Phone still diagnostic50 BEFOREthesefixes/previouslylocked; native afterfix
+latency+syncstatus PENDING. Original5772.019ms remains baselineonly.
+
+8. november — **Fizično izmerjeno odprtje: 5,772 s; pet pregledov pooblastil 4,078 s.**
+User vrnitev/odklenjeno + ocena bližje6s. Controls newdisabled1+enabled5 PASS1each.
+Cold freshPIDboundstop/absent;6files2127763B backup,1inplace diagnostic50install,
+6filesbyteexactprelaunch/noKeychainexport/reset/logout. Sameaccount/test_gosp.
+1newMacassignedtask17:00→nativepush17:01→icon→inbox→1newrowtap/exacttaskPASS.
+Appmonotonic tap→taskFlutterframe5772.019ms,324events/0dropped. 18sequentialHTTP
+4780.506ms;5crypto2.authority.snapshot4077.968ms (~71%total). inboxHTTP62.719ms;
+verifiedContent5660.148ms;localprojection0.286ms/refresh10.282ms. Nestedspans.
+SyncActiveAtTap=false/framefalse,0otherHTTPoverlap; icon→bell4.826s→row13.540s.
+No deliberate syncwait, but initialsyncoverlap NOTreproduced. This is not hardware
+frame timing/serverCPU isolation. Frozen/source explains checkpoint+observe cost;
+NOTproofall5checksredundant/nooptimizationyet. FinalUI unconfirmed sync/data08:43/
+attempt+check17:02/0pending0conflict0held; no concreteerror, causeOPEN/notfullsyncPASS.
+0manualsync/reminders/resends/repeats;phoneLock+blackPASS. Diagnostic50 remains.
+No newbuild/serverdeploy/store/commit/push. Evidence build/qa/notification-timing-
+physical-20261108; private JivieTestAccounts/20261108-instrumented-opening;
+docsTASK_REMINDER_RECIPIENTS finalsection. Latestuserestimate6s supersedes10sestimate.
+
+8. november — **Diagnostična gradnja pripravljena; uporabnik odloži vse teste.**
+User »Pripravi okolje in kodo ter pocakaj s testom da pridem nazaj«.
+Opt-in JIVIE_NOTIFICATION_TIMING=true: tap/syncActive/firsttaskFlutterframe,
+phase spans + HTTPattempt/wholecall/ratepause; callerZonebound pri schedulerju.
+Staticlabels/noIDs/URLs/payloads/errors/credentials;4096eventring+droppedcount,
+latest local sandbox JSON; boundedflush2s do60s/preframe, sinkfailureisolated.
+Ne optimizacija/ne sprememba guardov ali zahtev. Defaultoff.
+1isolatedrelease iOS1.11.18(50)archivePASS,668rootinputexact,148files41884655B,
+AOTcd474500…3549ee; sameinstalled49cert/profile/entitlements/devAPNs/Firebase,
+define+AOTmarkersverified,locksunchanged. NIinstalled/NIruntimePASS.
+Analyze final0errors0warnings11oldinfos; newtestfile0issues; reportPythonASTok.
+Initialanalyze async/nullablewrappererrors corrected beforebuild.
+Prepared5enabled+1disabledcontrols NOTRUN. 0tests/install/launch/task/reminder/
+serverchange/commit/push. Phone untouched/previouslylocked.
+WAIT for userreturn BEFORE any tests/deviceinstall/scenario. Then controls,
+sameinstallationbackup+identitychecks, inplaceupgrade,1targetedphysicalcapture.
+Docs TASK_REMINDER_RECIPIENTS finalsection; build/qa/notification-timing-
+preparation-20261108/verified-preparation.json. No claimdelayfixed.
+
+8. november — **Fizični inbox iPhone: prava dodelitev odprta; natančna latenca neizmerjena.**
+User izrecno Mac→iPhone novo opravilo/test_gosp, push nato ikona+inbox brez
+namenskega čakanja na sync. 1task/1native receipt/1inbox tap,0reminder/manualsync/
+resend/repeat. iOS nameščena1.11.17(49), neAndroid50. UI tool ikona→bell5,086s,
+ikona→row17,644s; začetni sync ob tap NI dokazano še aktiven. Loading pri1,094s,
+pravotask pri6,531s; vmes ni vzorcev, NE exact6,531s. 10s NI reproduciran.
+Runner syslog samo connect/disconnect, NE per-request/CPU/DB trace. Frozen49code:
+inbox.open→pullVerified content→projection→dialog; dejanski časovni blocker
+NEdokazan. FinalUsklajeno/data08:43/check08:45/0pending0conflict0held.
+DeviceHubLock+blackPASS. 0productchange/build/install/deploy/commit/push.
+Docs TASK_REMINDER_RECIPIENTS finalsection; build/qa/iphone-inbox-timing-20261108;
+private JivieTestAccounts/20261108-inbox-timing. Monotonic frames je meritev,
+exact_task_visible UTC je poznejši zapis, NEcapturetimestamp. StarihPASS ne ponavljaj.
+
+8. november — **Uporabniško opažanje: odprtje obvestila test_gosp traja vsaj 10 s.**
+Uporabnik je odprl posodobljeni Jivie in v aplikaciji videl obvestilo o prejetem
+opravilu iz prostora `test_gosp`. Sistemskega push obvestila ni prejel.
+Po kliku na obvestilo v aplikaciji se je opravilo odprlo šele po vsaj 10 sekundah
+(uporabnikova ocena, ne instrumentalna meritev). To je trenutno glavna moteča
+težava in naslednja prednostna točka za diagnozo. Točna nameščena različica,
+čas/ID dogodka in stanje sinhronizacije ob kliku niso potrjeni. Možna povezava
+manjkajočega pusha s staro različico je uporabnikova domneva, ne potrjen vzrok.
+Ne enači z odprtjem sistemskega pusha ali novim časovnim opomnikom za oba.
+Pred tem zapisom commit/push `dff686e` na origin/main: dokumentacija zaključene
+namestitve in povezana zgodovina opomnikov. Ta novi zapis je lokalno po pushu.
+Brez novih testov, posegov v naprave ali produkcijo; starih PASS ne ponavljaj.
+
 7. november — **Opomnik obema: produkcijski PHP nameščen.**
 Userexplicit »Namesti se streznisko opremo«. Po obnovljenem browserdostopu
 savedloginPASS;1source-onlydeploy21:02:51UTC/2PHPiz9c265b6,prehash+PHP84lint+
@@ -417,6 +672,34 @@ currentpasswordrequired; mailresetlogsoutcurrenttoo. RecoveryFILEsame.
 Docs PASSWORD_CHANGE_2026_11_01.md + release/ANDROID_1_11_8_2026_11_01.md;
 evidence build/qa/password-change-20261101 + android-1.11.8-20261101.
 
+1. november — **Android1.11.7(39) oddan v javni pregled; NIšeapproved**.
+User explicit publicrelease recoveryfilecheck. Productf3033a9/prepef17f69pushed;
+30novihlocalPASSprej,0testrepeat.1build113.82s/1upload/1submit release15,
+100%existingcountries/managedOFF;17:02:04UTC Spremembevpregledu/quickchecksrun.
+38publicconfirmedpreflight,39publicNEconfirmed.1385frozen/645rootexact;
+AAB102186339B SHAe8d1c249…240840cc,same38cert/8permissions/Firebase/native/
+engine/lock. DataStoreknown16KBRELROwarningunchanged,alignmentNIRuntimePASS.
+Owncache1974925569Bremoved,16symbols/R8/source/logs/AAB38+39hashpreserved.
+0phones/serverchanges;ordinaryupdate→Račun→Preveriobnovitvenodatoteko,
+noactualrecovery/logout/passwordreset. Docs release/ANDROID_1_11_7_2026_11_01.md;
+evidence build/qa/android-1.11.7-20261101. Unrelateddirtyfilespreserved.
+
+1. november — **Varno preverjanje obnovitvene datoteke lokalno:30novihPASS**.
+User implement/localtest; Sol6.1high core/UI/review, root integracija/testi.
+Račun→Preveriobnovitvenodatoteko, lazyprivatepicker/freshworkflow perclick,
+sameseja+epoch, boundedfile/cancel/bytesclear/safemessagesSLEN. Account-only:
+trustedanchor+signedreplay+activeDevice+freshstatus exacthead+signedcipherhash+
+actualAEAD/keypairs/dispose, finalanchor/sessionguard. Nobenrecover/init/revoke/
+key/dbwrite; normaltransportauthfailurecacheinvalidation ohranjen. Ne dokazuje
+installation/datarestore ali popolnosti strežnika; combined preveri accountdel.
+19corePASS1+3newracePASS1+7UIinitialPASS1+1newrenewalPASS1=30različnih.
+Reviewer stale preview po renewal→directcontroller; samo prizadeti lazyUItest
+posodobljen/ponovljen s1newrenewalPASS, ostaliPASSneponovljeni. Analyze0errors/
+0warnings10oldinfos, diffcheckPASS. Realcrypto+memorySQL/synthetictransport+
+widgetseams, NEphone/HTTP/nativepickerPASS. Nibuild/Play/server/phonechanges.
+Dokazi build/qa/recovery-file-check-20261101; docs/FRESH_ONBOARDING_2026_10_28.md
+zadnjisklop. 1.11.6sync uporabnikpotrdilgreen, ničresetirano/geslospremenjeno.
+
 1. november — **Android1.11.6(38) oddan v javni pregled; še NEapproved**.
 User explicit submit preparedAAB;1upload/1submit,0newbuild/tests/phones/server.
 Productionrelease14/100%existingcountries,managedOFF;09:02:49UTC console
@@ -453,6 +736,21 @@ Owncache1973728839Bremoved, source/16symbols/R8/logs/AAB36+37hashpreserved.
 0phone/serveractions. OriginalA33vzrokšeodprt; ordinaryupdate/istiaccount,
 Uskladizdaj→Podrobnostinapake→Kopirajpodrobnosti. Docs
  docs/release/ANDROID_1_11_5_2026_10_31.md; evidence public-release-1.11.5-20261031.
+
+31. oktober — **Jasne sync napake + dejanja + diagnostika lokalno:17novihPASS**.
+User implement/localtest, prod+phones untouched. Sol6.1high data/UI/review,
+root integration+serialtests. Structured immutable bounded20 syncFailures:
+stage/allowlistedreason/UTCtime/local-onlyscope; safe copy JSON excludes IDs,
+names/URLs/payload/keys/rawerrors. Sameaccount guards, known explicit routes,
+unknown no speculative reset/upgrade. Issues above metrics; account vs scope.
+9UI PASS2 (R1duplicateconstcompile);6dataPASS1+faultfixturePASS2+metadatafixture
+PASS2=8data. No successful test reruns. Details/limits/attempts documented in
+docs/SYNC_ACTIONABLE_ERRORS_2026_10_31.md; build/qa/sync-actionable-errors-20261031.
+Source outcome/ACL/queues/keys/schema unchanged; no build/deploy/phone/Play.
+OriginalA33 error unresolved; 1.11.4release logcat only touch/system, no actual
+exception. Upstream pendingCryptoScopeIds still generic+stage/scope, not deeper
+reason. Earlier4STOP3 explicitly reauthorized and4PASS in separate local run;
+docs/INVITATION_FOUR_TESTS_2026_10_31.md preserves old history and new outcome.
 
 31. oktober — **Android1.11.4(36) oddan v javni pregled; še ni javno potrjen**.
 Po dopolnjenem Word poročilu/roadmapu: Sol6.1high UX/email/autoapproval, root
@@ -583,6 +881,67 @@ Telefoni/poslovniCRUD/prijave0; ne trdi mobileupgrade/FILEruntimePASS. Strežnik
 sam NEšifrira starih vsebin: naslednji clientwizard; 30dnihrambe začne šele
 po uspešni obnovi nove šifrirane kopije. Ne izvajaj slepega rollbacka poE2EE.
 Prejšnji »produkcijenetikat« v tem obsegu nadomešča izrecni userupgrade.
+
+28. oktober — **Android1.11.0(32) oddan za JAVNO izdajo; pregled še teče**.
+User izrecno apppublicfirst/serverlater in odloži zaključni nativeupgrade/FILE
+preizkus (NEPASS). RootPlay+review; Sol6.1high build/compat/review.1build155.10s,
+1AAB101773994B/d514ced…6ac010c,1upload1submit, prodrelease8/100%existingcountry,
+0devicechanges. Play »Spremembe v pregledu«, začetniprechecks še tečejo;
+NEodobreno/NEpublicavailability. ManagedpublishingOFF nespremenjeno.
+Same31uploadcert/8permissions/Firebase,3ABIs15libs10x64 ELF16KiB/cryptoexports,
+noQA/certs/secrets.1349frozen/716product exact, onlyproductversion32change.
+Livepubliccapabilities200 brezcryptoTransportVersions, sourceconfirms newapp
+oldserver syncBLOCKED crypto_reconciliation_required; localdata/pendingheld.
+User obveščen predoddajo, njegov appfirstorder ohranjen; nismo dodali plaintext
+fallbacka. Po serverupgrade apprestart; stariAPKnirollbackzaencryptedvault.
+Serverprod0mutations (publiccapabilitiesreadonly), phones/iOS0actions.
+Owncache1.835GiBremoved/net1.710, R8/native16symbols/logs/AAB/sourcepreserved.
+Dokazi build/qa/public-release-20261028/{android,play-submitted.png,
+play-submitted.txt,play-submission.json}. Trajno docs/release/E2EE_PUBLIC_1_11_2026_10_28.md.
+Ni novih funkcionalnih testov. Naslednje po javni objavi načrtovana strežniška
+nadgradnja; ne trdi da že izvedena ali da so izpuščeni testiPASS.
+
+28. oktober — **Uporabnik naroči čiščenje preteklih gradenj pred končnimi testi**.
+Odstranjeni predpomnilniki 6,070GiB/63map in stare binarne gradnje/simboli
+33,840GiB/263poti. Projekt ~43→3,33GiB, disk ~56GiB prostega. To nadomesti
+stare zahteve o hrambi odstranjenih binarnih artefaktov, tudi Mac C/D paketov;
+zgodovinskih PASS ne ponavljati. Ohranjeni currentQA42e79db celoten sklop,
+javna iOS31 z arhivom/simboli in release AAB/IPA31 za upgrade baseline;
+celotne vsebine teh4sklopov pred/po hash enake. Izvor/logi/manifests/dokazi,
+podatki/ključi/kopije in zunanje JivieLocalTest lokacije ohranjeni.
+0nenačrtovanih sprememb/izbrisov, predhodni Git diff do tega zapisa isti.
+Breztest/build/install/launch/phone/server/prod; ni nov funkcionalniPASS.
+Trajno docs/BUILD_ARTIFACT_CLEANUP_2026_10_28.md; podrobni plani/rezultati
+build/qa/cache-cleanup-20261028. Stare reference na odstranjene pakete niso
+dokaz njihovega trenutnega obstoja; current Mac gradnje so zunaj projekta.
+
+27. oktober — **User PASS: zavrnitev povabila, deljenje, odvzem pravic**.
+User potrdi po42e79db; runtime decline ni več pending. Root+Sol6.1/high
+bralni audit: Mac C FILE in legacy D upgrade že PASS, ne ponavljati. Pravi
+Android31→new sameID/signature in sveža mobilna FILE obnova še odprta.
+Načrt docs/RELEASE_UPGRADE_RECOVERY_2026_10_27.md. Upload key ni dokaz
+Play podpisne združljivosti; dodatni profil S25 ne izolira nujno verzije APK.
+FILE recover prekliče stare naprave: uporabiti nov ločen testni račun, neA/B.
+RačunskaFILE ni lokalna podatkovna kopija. Samo docs, breztest/build/install/
+phone/server/prod; ~20GiB prostora. Ne štejte priprave kotPASS.
+
+27. oktober — **Testni strežnik + obeJivieTest42e79db posodobljeni**.
+Userdeployall; Sol6.1high Android/iOS, rootserver+review. Server18801coldbackup,
+4PHPsourceupdates/fullpluginexactHEAD,225tables+DDL/schema23exact, sameSID/TLS/
+keys/config; capability200invitationDeclinetrue/recipientSearchtrue;0authbusiness
+RPC/othercontainerssame. Android1install0launch20files131249490Bexact,originalPlay
+APK/meta unchanged.2builds20.04+12.02s diagnosticvocabcorrection (firstsuperseded
+hashrecordretained/noinstall),finalAPK9c7d55da…e44fd07,638rootinputs exact.
+iOS1archive72.12s1install0launch4vault14279046Bexact,prodmeta/sign/Keychain/CA/
+native same,AOT3936e861…b32e65b6,649root exact. PreflightSTOP1QArunning unknown
+cause,normalSIGTERM+freshidenticalbackup+rootreview→PASS2; nofailedinstall/
+restore/rebuild. QAallowlistgenerator missingconstantanalyzeFAIL1→PASS2 before
+onlyarchive. Android+ios ownregenerablecache1315342895+934545571Bremoved;
+artifacts/source/backupsheld. Freshdiagnosticreaders build/qa/mobile-invitation-
+decline-20261027/{android,ios}/read_diagnostics.py (iOS --after-user-test).
+Bothknowdeclineoperation/5timingmarkers; iOSoldHTTPcodefilter maymapnewcodetoother,
+genericvocabknowscodes, noallUIerrorcaptureclaim. RuntimeDeclinePENDINGuser.
+DocsUX_FOLLOWUP_2026_10_27.md lastsection/evidencefinal-result. No prodactions.
 
 27. oktober — **Zavrni povabilo izvedeno lokalno; telefoni/strežnik še brez tega**.
 User potrdi bistvenopohitritev create/accept (userreport, NEmeritev), naroči

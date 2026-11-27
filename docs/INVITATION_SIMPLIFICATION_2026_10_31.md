@@ -6,6 +6,38 @@ Obstoječi računi, ključi, podatki in povabila ostanejo veljavni; prejemnik
 včerajšnjega povabila mora nadaljevati isti postopek po običajni posodobitvi.
 Telefona sta odklopljena; lokalni preizkusi niso dokaz fizične mobilne potrditve.
 
+## 22. november 2026 · Umik vloge »Bere«
+
+Nova povabila v gospodinjstvo, organizacijo ali posamezen projekt podelijo članstvo.
+Kdor je imel samo neposredno dovoljenje »Bere«, po nadgradnji izgubi dostop.
+Za vrnitev lastnik pošlje novo člansko povabilo, prejemnik ga sprejme.
+Prejšnji žeton in prejšnji podpis ne moreta odobriti novih pravic. Samostojno
+članstvo v drugem obsegu, denimo neposredno članstvo v podprojektu, velja še
+naprej. V stari organizacijski politiki 2 se dostop vodje do projekta preveri
+prek veljavnega članstva in vodstvene vloge v nadrejeni organizaciji.
+
+Za uvedbo sta potrebni nadgradnja strežniškega dodatka FamilyHub s shemo 24 in
+izdaja aplikacije. Strežnik takoj zavrne nadaljnje zahteve bivšega bralca.
+Pri prizadetem šifriranem prostoru dovoli nove zapise šele po podpisani menjavi
+ključev. Pred novim povabilom aplikacija sproži to menjavo. Kadar zgodovina
+zahteva ročno potrditev, uporabi obstoječi pregled obnove. Posodobljena
+aplikacija skrije tudi lokalno vsebino prostora ob ugotovljenem odvzemu.
+Že prenesenih izvozov na drugih napravah sprememba pravic ne izbriše.
+
+Lokalni preizkus nadgradnje je prestal vseh 24 preverjanj na isti bazi z istima
+računoma, gospodinjstvom in podprojektom. Pred nadgradnjo je naprava bralca
+odprla oba prvotna ključa. Po nadgradnji je strežnik zavrnil dostop do obeh
+prostorov. Po novem podpisanem povabilu v gospodinjstvo, sprejemu in aktivaciji
+je ista naprava lahko odprla nove ključe gospodinjstva in podprojekta. V
+podprojektu sta se zamenjala ključ vsebine in ključ financ. Dostop je izhajal
+iz novega članstva v gospodinjstvu. Preizkus je ponovljiv z ukazom
+`python3 server/scripts/test-retired-reader-rejoin.py`. Nadgradnja produkcije
+in preizkus nove različice na fizičnem telefonu še sledita.
+
+V obeh jezikovnih izvedbah testa prejemnika je sprejem članstva uspel.
+Naslednji klik na »Preveri dostop« je zgrešil gumb zunaj testnega zaslona.
+Popravek velikosti testnega zaslona po tretjem poskusu še čaka na preverjanje.
+
 ## Dogovorjeni sklopi
 
 - Povabilo: glavna povezava, dodatni vnos kode zložen; kratki povzetki brez
@@ -67,12 +99,18 @@ včerajšnja povabila, računi in ročne e-poštne kode ostanejo uporabni.
 
 ### Jasno odprte omejitve
 
-Štiri prvotne widget kontrole so dosegle STOP3 in niso bile ponovljene:
+Štiri prvotne widget kontrole so v prvotnem ciklu dosegle STOP3:
 dve e-poštne kartice (ročna osvežitev, background/resume) ter dve stare ročne
 odobritve (zastarel consumed odgovor, splošna neveljavnost). Prve so razkrile
 popravljeni eager-read/void-setState težavi; druge so imele nekanoničen testni
 JSON, popravljen izvorno. Ločena zgornja integracija in core scenariji so PASS,
 vendar to ne spremeni STOP3 v PASS. Točni dnevniki ostajajo shranjeni.
+
+**Naknadni, izrecno naročeni lokalni zaključek 31. oktobra: vse štiri PASS.**
+Uporabnik je dovolil nadaljevanje teh štirih kontrol in popravilo testnih
+podatkov. Podrobnosti in omejitve so v
+[zapisu ponovnega preverjanja](INVITATION_FOUR_TESTS_2026_10_31.md).
+Prvotni STOP3 ostane zgodovinski izid; spodnje omejitve fizičnih naprav ostanejo.
 
 Prejemnik, ki ves čas ostane na čakalnem zaslonu, še lahko potrebuje obstoječi
 Preveri dostop; pri vrnitvi v aplikacijo se uporabi obstoječe nadaljevanje.

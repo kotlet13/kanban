@@ -198,14 +198,25 @@ plist deklaracije ali portala, nove native gradnje ali trgovinske oddaje.
 
 ## Dodatna meja obvestil (N02)
 
-Lokalni razporejevalnik in Androidov prikaz podatkovnih push sporočil sedaj
-posredujeta OS samo »Jivie« in splošno prevedeno besedilo opomnika. Naslovi
-opravil, zneski in vsebina sporočila ne vstopijo v pluginov shranjeni schedule
-ali skupinski povzetek, tudi če prispe star podatkovni push. Konstruktorja
-lokalnega adapterja in remote push lifecycle zahtevata izrecne zaščitene
-preference. Po varnem zagonu trezorja adapter enkrat prekliče stare čakajoče
-lokalne prikaze; koordinator jih ponovno izpelje iz ohranjenih zapisov opomnikov.
-Zapisov opomnikov in centra obvestil ta prehod ne izbriše.
+Lokalni razporejevalnik od dopolnitve 13. novembra 2026 uporablja fiksne
+prevedene naslove, npr. »Rok opravila«, »Opomnik pred rokom opravila« ali
+»Odloženi opomnik«, in splošno vabilo k odprtju Jivie. Vrsto določi iz
+načrta in preverjenega odmika; poljubnih naslovov iz zahteve ne izpisuje.
+Androidov prikaz podatkovnih push sporočil uporablja fiksni naslov glede na dovoljeno vrsto
+dogodka (npr. »Dodeljeno vam je opravilo«) in splošno vabilo k odprtju Jivie.
+Neznana ali manjkajoča vrsta dobi »Novo obvestilo«. Skupinski povzetek ohrani
+samo točno prepoznane fiksne naslove; druga stara besedila zamenja z nevtralnim
+naslovom. Naslovi opravil, zneski in vsebina sporočila ne vstopijo v pluginov
+shranjeni schedule ali skupinski povzetek, tudi če prispe star podatkovni push.
+Sprememba je lokalno preverjena, še ni nameščena; podrobnosti in združljivost
+so v [NOTIFICATION_WORDING_2026_11_13.md](NOTIFICATION_WORDING_2026_11_13.md).
+Konstruktorja lokalnega adapterja in remote push lifecycle zahtevata izrecne
+zaščitene preference. Prvotni prehod na zaščiteni prikaz (presentationVersion 3)
+enkrat prekliče stare prikaze; koordinator jih ponovno izpelje iz ohranjenih
+zapisov opomnikov. Nadgradnja besedil te različice ne spreminja in ne prekliče
+vseh obvestil. Prihodnje načrte osveži z istim ID-jem; zapadle in že prikazane
+opomnike s točno prepoznanim starim splošnim besedilom in sicer nespremenjenim
+načrtom ohrani, brez ponovnega opozarjanja.
 
 Ozki testi preverijo dejanske argumente pluginovega method channel, SL/EN
 sentinele, povzetke ter ponovljiv preklic/ponovno razporeditev; niso fizični

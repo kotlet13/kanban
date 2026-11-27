@@ -1,5 +1,108 @@
 # Vrt — grede, sezone in zasaditve
 
+## Vrt kot en prizor — 13. november 2026
+
+Uporabnik je izrecno odobril izvedbo predloga z neposrednim risanjem, sajenjem,
+samodejnim shranjevanjem in igrivim napredovanjem. Spodnja starejša navodila o
+ločeni skici, neshranjenem celotnem vrtu in gumbu »Shrani vrt« opisujejo prejšnjo
+izvedbo; novi glavni uporabniški tok jih nadomesti.
+
+### Uporaba
+
+- Obstoječi in novi vrt se odpreta v istem prizoru. Nov vrt ima začetno ime,
+  nima izmišljenih mer ali vzorčnih podatkov in se ob samem odprtju ne zapiše.
+- **Greda**: poteg po zemlji ustvari pravokotno gredo. Izbrano gredo je mogoče
+  premakniti, vogalne ročice spremenijo velikost. Na voljo sta tudi dodajanje
+  brez geste in natančen vnos mer v spodnjem panelu.
+- **Posadi**: paleta kultur, dotik grede za rastlino, poteg za vrsto.
+  Položaj posamezne zasaditve ali vrste se trajno shrani glede na gredo.
+  Izbrano zasaditev je mogoče premakniti; že obstoječe zasaditve brez položaja
+  ohranijo prejšnji ilustrativni prikaz.
+- Izrecna izbira **Načrtujem / Posajeno danes** loči načrt od dejanskega
+  sajenja. Privzeto je izbran načrt. Samo »Posajeno danes« doda današnji
+  koledarski datum; botanična družina se ne ugiba iz ilustracije.
+- **Razveljavi / Uveljavi znova** ohranita do 50 korakov in izvedeta nov
+  varovan zapis. Spremembe pogleda, povečave, izbire in odprtje panelov ne
+  zapisujejo vsebine. Drugi prst prekliče začeto urejanje in prevzame kamero.
+- Ime, opombe, mere, podatki zasaditve, zgodovina in leta so v kontekstnih
+  panelih istega zaslona. Veljavni besedilni vnosi se združijo po 350 ms;
+  menjava konteksta jih najprej prenese v osnutek. Neveljaven vnos ostane
+  viden do popravka ali izrecnega zavrženja ob izhodu.
+- Leto se preklaplja na vrtu. Dodati je mogoče naslednje ali izbrano leto,
+  izrecno kopirati prejšnjo sezono kot načrt in izbrisati sezono po potrditvi.
+  Podvojena greda dobi nove ID-je; kopirane zasaditve iz izbrane sezone so
+  načrtovane brez datumov. **Geometrija gred ostaja skupna vsem letom**,
+  kar panel pojasni; to še ni zgodovinsko različičenje razporeda.
+
+### Napredovanje in odziv
+
+Vrtnarski dnevnik zbira dejansko posajena imena kultur ter štiri dosežke:
+prva greda, prva zasaditev, prva košara in tri različna imena kultur.
+Načrti in sam datum pobiranja ne ustvarijo dosežka dejanske zasaditve/pridelka.
+Dosežki izhajajo iz zapisov; arhivirana greda ohrani svojo zgodovino.
+Prizor ob napredovanju pridobi cvetje in metulja, zaključeno sajenje/pobiranje
+ter nov dosežek pa kratko vizualno povratno informacijo. Zmanjšano gibanje se
+upošteva. Rast je še vedno ilustracija, ne napoved zrelosti. Ni nove storitve,
+SDK, prenosa slik ali avtomatskih obvestil.
+
+### Zapisovanje in zaščita
+
+`GardenAutosaveController` zaporedno zapisuje zaključene poteze, združi nove
+spremembe med aktivnim zapisom ter uporabi točno vrnjeno potrjeno lokalno
+revizijo. `GardenRepository.saveDraft` zapis in branje rezultata izvede v isti
+transakciji. Skupni zapis ohrani obstoječi podpisani/outbox tok; signal za
+usklajevanje nastane šele po potrjeni transakciji. »Shranjeno na napravi« ne
+trdi, da je usklajevanje že zaključeno.
+
+Neuspeh ohrani osnutek in ustavi samodejne ponovitve. Ponovni poskus je izrecen.
+Tuja novejša sprememba ne prepiše lokalnega osnutka; uporabnik ga lahko kopira
+in po izrecnem zavrženju odpre zadnjo različico. Neodvisna polja pri kratkem
+urejanju zasaditve se združijo, datumi/status/pobiranje so atomska skupina.
+Izbris, menjava prostora/identitete in odvzem branja skrijejo prizor;
+arhiviranje prostora ohrani branje in izključi urejanje. Pozna gesta ali
+odgovor ne sme zapisati pod drugo identiteto. Undo/redo ne znižata formata.
+
+### Format in združljivost
+
+Notranji dokument/zbirka vrta **4** doda strogo preverjeni `placement` z
+normaliziranimi `x`, `y`, `endX`, `endY` znotraj grede. Enaki krajišči pomenita
+rastlino, različni vrsto. Dokumenti 2/3 brez novih podatkov ohranijo svoj zapis;
+bralnik 4 sprejme staro in mešano zbirko. Branje v4 in kasnejši izbris zadnjega
+položaja ne znižata formata. Lokalna SQL schema se ne spremeni.
+
+E2EE vsebina ohrani obstoječo pogodbo record6 in strogo semantično preverjanje
+novega dokumenta. Starejši odjemalec, ki ne pozna vrta4, ga varno zavrne;
+**za skupno urejanje novih položajev potrebujejo udeleženci posodobljeno
+aplikacijo**. Stari plaintext NativeGardenPolicy ostaja v2/v3. Nov vrt4 se na
+nezaščitenem legacy toku zavrne pred zapisom/vrsto in se pozneje nikoli ne
+preusmeri v plaintext. Ni globalnega dviga protokola ali strežniške namestitve.
+JSON in šifrirane prenosne kopije ohranijo nove položaje.
+
+### Preverjanje in meje
+
+**106 različnih ciljnih preverjanj PASS**: 69 novih in 37 prilagojenih
+spremenjenemu uporabniškemu toku. En dodatni vizualni/animacijski test ostane
+**NOT_PASS po treh poskusih** zaradi testnega zajema (zaključni Flutter painting
+invariant). Popravek testnega `finally` je pripravljen, četrti zagon ni bil
+izveden. Končna posnetka sta nastala in sta pregledana; emoji videza native
+naprave testni fonti ne dokazujejo. Ciljna analiza Vrta: **0 ugotovitev**.
+Skupni izid in odtisi: `build/qa/garden-redesign-20261113/outcome.json`.
+
+Ciljni dokazi so v `build/qa/garden-redesign-20261113`,
+`build/qa/garden-autosave-20261113` in `build/qa/garden-concept-20261113`.
+Vključujejo dejanski SQLite create/reopen/backup/restore, shared repository z
+umetnim transportom, geste, shranjevanje, pravice, napake, zgodovino,
+postavitve 320/390/1280 ter pregledane slike dejanskih widgetov. Spremenjeni
+stari testi so prilagojeni samodejnemu shranjevanju; nespremenjeni uspešni
+scenariji niso ponavljani. Vsi neuspešni in neznani poskusi ostajajo v dokazih.
+
+To je **lokalna izvedba**. Native telefon, dejanski dvosmerni HTTP/E2EE tok,
+release gradnja, namestitev in objava te prenove niso izvedeni. Celotna analiza
+repozitorija ima zunaj Vrta 17 napak, 2 opozorili in 650 informacij; poti in
+celoten izpis so ohranjeni v `analyze-full.log`. Spremembe iz vzporednih nalog
+obvestil in financ ostanejo ohranjene.
+
+
 ## Nadgradnja prizora — 14. oktober 2026
 
 Obstoječi vrt se odpre v celozaslonskem, interaktivnem prizoru. Grede imajo

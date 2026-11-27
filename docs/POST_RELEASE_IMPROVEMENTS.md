@@ -50,6 +50,8 @@ Merilo uspeha: uporabnik lahko razreši primer brez kopiranja v drugo aplikacijo
 
 ### Prenova uporabe vrta
 
+**13. november — lokalno izvedeno po izrecni odobritvi:** enoten vrtni prizor, neposredno risanje in sajenje točk/vrst, samodejno shranjevanje, undo/redo ter dosežki. [Aktualni tok, združljivost in preverjanje](GARDEN.md#vrt-kot-en-prizor--13-november-2026). Native namestitev/objava še nista del tega koraka. Spodaj ostaja prejšnji dogovor o odložitvi.
+
 Izrecen dogovor 25. oktobra 2026: prenovo vrta pustimo za poznejšo fazo, po tej izdaji. Izboljšati preglednost risanja, prehajanja med prikazi, urejanja razporeda ter izbire sezone in kultur. Trenutni sklop ne posega v ta modul.
 
 Prvotna napaka shranjevanja sezone in kultur je medtem odpravljena; uporabnik je isti mobilni postopek potrdil kot uspešen. Tega uspešnega testa ne ponavljamo. Prenova uporabniškega poteka je ločena od že popravljenega shranjevanja.

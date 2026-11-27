@@ -73,3 +73,25 @@ Telefoni, strežnik, računi, povabila in uporabniški podatki niso bili spremen
 Nadaljevanje je običajna posodobitev iste aplikacije; brez ponovne prijave,
 brisa, novega povabila ali novih ključev. Android paket se pripravi posebej;
 priprava paketa ni javna objava.
+
+
+## Uporabnikova potrditev in ločena prijavna težava — 1. november
+
+Uporabnik po izdaji1.11.6 potrdi zeleno kljukico pri prej prizadetem uporabniku.
+To je user-reported native sync uspeh, ne nova root meritev ali celoten recovery test.
+
+Nato prijava istega obstoječega računa na dodatni napravi vrne »napačni prijavni
+podatki«. Izrecno odobren samo bralni pregled produkcije prek cPanel terminala:
+SELECT v READ ONLY transakcijah, brez password/hash/token vsebin. Relevantni
+račun je aktiven, failed count6, lock expiration0, TOTP0, LDAP0, login disabled0.
+Access log kaže šest native-api401 ob16:24:42,16:24:54,16:24:57,16:25:01,
+17:28:01,17:30:19 CET; v pregledanem oknu ni429/500. Access log ne vsebuje
+operacije/razloga in ne omogoča neposredne povezave posamezne vrstice z računom.
+Live NativeAuthService SHA350459d42f1bd8aebf248bda5dee8d7a336bede7d53aff8b2ae664fc1cde0fac
+je enak lokalnemu viru. auth.login dovoljuje dodatne naprave. Napake401 se
+vračajo odjemalcu, niso posebej zapisane z internim razlogom. failed counter
+in trenutno aktivno/nezaklenjeno/TOTP0 stanje kažeta predvsem na neskladje
+poslanega gesla; to je sklep, ne zajem ali preverba uporabnikovega gesla.
+Ni sprememb računa/gesla/ključev/sej, ni novih poskusov prijave in ni sprememb
+strežnika. Začetni SELECT s role<>0 ni vrnil vrstic zaradi tipa role; popravljen
+na omejen SELECT minimalnih statusnih polj. Noben funkcionalni test ponovljen.

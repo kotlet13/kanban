@@ -112,3 +112,50 @@ migration/cutover and recovery are **not yet confirmed**. The real contributor
 count may require another account's contribution later; this hotfix does not
 bypass that rule. Existing plaintext-copy retention remains 30 days only after
 successful restore of a new encrypted backup, not from this installation date.
+
+### Native observation after the user's first post-hotfix retry
+
+User opened the same public Android app and pressed `Ponovi preverjanje` once.
+Read-only observation through Android Studio's device mirror now shows **Dom**
+and **Kuhinja**, no generic failure, and an enabled `Nadaljuj pripravo zaščite`
+button for Dom. This confirms the discovery step on the phone; it does not yet
+confirm preparation/capture/cutover. The APK analyzer's old QA title is unrelated
+to the connected phone's public app. Public package PID remained 7440.
+Bounded process logcat (138 lines) contained no crypto/migration/exception/Flutter
+matches; this absence is not a full migration success signal. Log retained
+privately under `production-vault-20261028/post-hotfix-retry-logcat.txt`.
+Next single user action: `Nadaljuj pripravo zaščite` on **Dom**, then inspect.
+No migration button was pressed by the agent; no business data modified.
+
+### Native observation after Dom preparation
+
+User pressed `Nadaljuj pripravo zaščite` once on Dom only. Mirror shows Dom in
+preparing state, `Čakamo še na 2 sodelujočih.` and enabled `Ponovi preverjanje`;
+Kuhinja still offers preparation. No generic failure shown. Bounded PID 7440
+logcat: 151 lines, no crypto/migration/exception/Flutter matches (private file
+`dom-prepare-logcat.txt`). Do not infer full capture success from absence of logs.
+Source review confirms status counts every non-verified portion, including the
+current user's unfinished portion; this is not two additional people. In this
+preparing state the enabled button runs `review()` (capture sources and present
+inventory consent), not just a status poll. Next single user action: press
+`Ponovi preverjanje` on Dom, leave the expected inventory review open without
+confirming yet. No agent migration actions or additional production probes.
+
+### Native review/fence checkpoint (same Dom workflow)
+
+User pressed Dom `Ponovi preverjanje` once and reports closing an intermediate
+screen. Current mirror shows waiting for contributors and no Dom retry action.
+Bounded PID logcat: 179 lines, no matching crypto/migration/exception/Flutter
+entries; private `dom-review-logcat.txt`. The missing log errors alone prove
+nothing about completion.
+
+Read-only production SQL transaction (explicit READ ONLY, rolled back) confirms
+one migration, three connected scopes, global state `preparing`. Dom owner
+portion is `fenced`, its capture `sealed`, source count 201, directory ready.
+The other portion is `preparing`, has no capture and no crypto directory yet.
+Thus the owner fence did reach the server; we cannot infer which intermediate
+button the user actually pressed. No need to repeat capture or create files.
+The displayed count 2 includes both not-yet-verified portions, not two additional
+people. Next prerequisite: other participating account upgrades and completes
+account protection and its migration contribution. Entire cutover/restore still
+NOT PASS. Agent performed only SELECTs and no migration confirmation or changes.

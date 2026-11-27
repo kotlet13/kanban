@@ -76,3 +76,34 @@ Zgodovina poskusov:
 Običajna posodobitev iste aplikacije in en pritisk »Uskladi zdaj«. Brez brisanja,
 odjave, novega računa ali ponovnega uvoza obnovitvene datoteke. Če ostane ovira,
 kopirati podrobnosti istega poskusa. Izdaja je vodena v ločenem release dokumentu.
+
+## Dejanski uporabnikov rezultat po 1.11.15 — še ni odpravljeno
+
+Izvoz poslan 2. novembra po oddaji 47:
+`occurredAt=2026-11-02T20:30:41.217398Z`, prejem se začne ob
+`2026-11-02T20:30:56.252774Z`, vse štiri številske meritve prenosa so 0.
+Vseh 19 checkpoint zahtev ostaja aktivnih. Vsaka ima `receipt=unknown`,
+`resume=guardBlocked`, `currentReason=scope_reauthorization_required` in
+isti shranjeni razlog. To nadomešča prejšnji dejanski rezultat `ineligible`:
+preverjanje nadaljevanja se zdaj izvede, vendar trenutna avtoriteta ne dovoljuje
+ponovnega pošiljanja stare zahteve. Telefonski rezultat je FAIL/UNRESOLVED,
+ne uspeh na podlagi lokalnih testov.
+
+Pregled kode: checkpoint veja `SessionCryptoAccess` pred dostavo primerja
+podpisane membershipHeadHash/epoch/accessRevision s trenutno glavo prostora.
+Neskladje sproži ta razlog. Izvoz ne pove, katero polje je drugačno, kateri
+prostor/domena je prizadet ali na katerem varovalu nadomestitev zastale
+potrditve izstopi. `CryptoCheckpointSupersession.reconcile` ima številne
+izstope z 0/continue, tudi lovljenje zgodovinskih dokaznih napak, ki niso v
+teh podrobnostih. Zato ni potrjeno, ali je bil ustrezen nadomestni popis sploh
+na voljo ali je izostalo preverjanje zgodovine/pokritja/ujemanja.
+
+Predhodni povezovalni test izrecno nadomesti zunanjo projekcijo in ročno
+pokliče izdajatelja s pripravljenim trenutnim dokazilom. To dokazuje njegovo
+lokalno delovanje in varovala koordinatorja, ne celotne realne poti do tega
+dokazila. Naslednji preizkus mora pokriti dejansko odkrivanje/prenos/izdajo
+in razreševanje starega dokazila brez tega ročnega klica. Ne zmanjševati
+varoval, brisati vrstic ali sklepati, da uporabnik potrebuje novo FILE obnovo.
+
+Ob tem bralnem pregledu ni spremembe produktne kode, telefona, strežnika ali
+nove Play oddaje. Uspešni testi niso ponovno zagnani.
