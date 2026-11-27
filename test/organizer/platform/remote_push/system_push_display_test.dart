@@ -19,8 +19,8 @@ void main() {
   test('topic display requires negotiated format and strict identity', () {
     final message = SystemPushMessage.tryParse(data())!;
     expect(message.sound, true);
-    expect(message.title, 'Jivie');
-    expect(message.body, 'V aplikaciji Jivie imate opomnik.');
+    expect(message.title, 'Novo obvestilo');
+    expect(message.body, 'Odprite Jivie za ogled podrobnosti.');
     expect(
       SystemPushMessage.tryParse({...data(), 'displayVersion': '1'}),
       isNull,
@@ -56,7 +56,7 @@ void main() {
         title: 'Private',
       ),
     ]);
-    expect(group.lines, List.filled(2, 'V aplikaciji Jivie imate opomnik.'));
+    expect(group.lines, List.filled(2, 'Novo obvestilo'));
     expect(group.lines.join(), isNot(contains('Mansarda')));
     expect(group.label('sl'), 'Nova obvestila (2)');
     expect(group.label('en'), 'New notifications (2)');

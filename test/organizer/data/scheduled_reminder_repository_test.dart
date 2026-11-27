@@ -174,6 +174,7 @@ fixture({
     store,
     clock: () => now,
     contentRouteGuard: const SyntheticContentRouteGuard(),
+    cryptoRouter: SyntheticLegacyRouter(),
   );
   transport.financeEnabled = finance;
   transport.relativeEnabled = relative;
@@ -586,7 +587,7 @@ void main() {
   );
 
   test(
-    'archived scope blocks queued put before sending; viewer and revoked scope cannot create',
+    'archive blocks queued reminders and retired or revoked access prevents creation',
     () async {
       final f = await fixture();
       addTearDown(f.repo.close);

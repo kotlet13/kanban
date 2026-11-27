@@ -5,6 +5,9 @@ import 'package:intl/intl.dart';
 import '../../../l10n/l10n.dart';
 import '../../state/all_spaces_provider.dart';
 import '../../domain/organizer_models.dart' show ProjectArea;
+import '../../domain/finance_period_report.dart';
+import '../finance/finance_period_overview.dart';
+import '../finance/finance_help_button.dart';
 import '../../state/organizer_provider.dart';
 import '../organizer_widgets.dart';
 import '../planning/utrip_overview.dart';
@@ -56,6 +59,9 @@ class AllSpacesPage extends ConsumerStatefulWidget {
 class _AllSpacesPageState extends ConsumerState<AllSpacesPage> {
   DateTime? _month;
   String? _currency;
+  bool _financePeriodView = true;
+  bool _financeCalendarYear = false;
+  DateTime? _financeCenter;
   bool _showCompleted = false;
   bool _calendar = true;
   DateTime? _day;
@@ -185,6 +191,96 @@ class _AllSpacesPageState extends ConsumerState<AllSpacesPage> {
     );
   }
 
+  Widget _financeOverview(
+    AllSpacesSnapshot snapshot,
+    List<AllSpacesRow> rows,
+    DateTime now,
+  ) {
+    final center = _financeCenter ?? now;
+    final sourceRows = {
+      for (final row in rows)
+        '${row.source.key}:${row.type == 'financeTransfer' ? 'transfer:' : ''}${row.id}':
+            row,
+    };
+    final normalized = <FinancePeriodRecord>[];
+    for (final source in snapshot.sources.where((s) => s.canReadFinance)) {
+      final records = source.isPersonal
+          ? personalFinancePeriodRecords(
+              source.personal!.financeEntries,
+              rules: source.personal!.financeRecurrenceRules,
+              previewFrom: DateTime(now.year, now.month),
+              previewThrough: _financeCalendarYear
+                  ? DateTime(center.year + 1)
+                  : DateTime(center.year, center.month + 7),
+            )
+          : sharedFinancePeriodRecords(
+              source.data!.financeEntries,
+              transfers: source.data!.financeTransfers,
+              rules: source.data!.financeRecurrenceRules,
+              previewFrom: DateTime(now.year, now.month),
+              previewThrough: _financeCalendarYear
+                  ? DateTime(center.year + 1)
+                  : DateTime(center.year, center.month + 7),
+            );
+      for (final record in records) {
+        normalized.add(
+          FinancePeriodRecord(
+            id: '${source.key}:${record.isTransfer ? 'transfer:' : ''}${record.id}',
+            isTransfer: record.isTransfer,
+            title: record.preview
+                ? '${allSpacesSourceLabel(context, source)} · ${record.title}'
+                : record.title,
+            currency: record.currency,
+            date: record.date,
+            planned: record.planned,
+            preview: record.preview,
+            incomeMinor: record.incomeMinor,
+            expenseMinor: record.expenseMinor,
+          ),
+        );
+      }
+    }
+    return FinancePeriodOverview(
+      report: buildFinancePeriodReport(
+        center: center,
+        calendarYear: _financeCalendarYear,
+        records: normalized,
+        complete: snapshot.sources
+            .where((s) => s.canReadFinance)
+            .every((s) => s.financeComplete),
+      ),
+      onCenterChanged: (date) => setState(() => _financeCenter = date),
+      onCalendarYearChanged: (value) =>
+          setState(() => _financeCalendarYear = value),
+      detailBuilder: (context, records) => Column(
+        children: [
+          for (final record in records)
+            if (sourceRows[record.id] case final row?)
+              AllSpacesRowTile(
+                key: ValueKey('all-period-${record.id}'),
+                row: AllSpacesRow(
+                  source: row.source,
+                  id: row.id,
+                  type: row.type,
+                  title: row.title,
+                  notes: row.notes,
+                  date: record.date,
+                  amountMinor: row.amountMinor,
+                  currency: row.currency,
+                  kind: row.kind,
+                  posted: row.posted,
+                ),
+                onOpen: () => _open(row),
+                onSource: () =>
+                    widget.onSource(row.source, widget.area, row.id),
+              )
+            else
+              FinancePeriodRecordTile(record: record),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final value = widget.snapshot == null
@@ -230,10 +326,14 @@ class _AllSpacesPageState extends ConsumerState<AllSpacesPage> {
           widget.area,
           now: now,
           showCompleted: _showCompleted,
-          month: widget.area == AllSpacesArea.calendar && _calendar
+          month:
+              widget.area == AllSpacesArea.calendar && _calendar ||
+                  widget.area == AllSpacesArea.finances && _financePeriodView
               ? null
               : _month,
-          currency: _currency,
+          currency: widget.area == AllSpacesArea.finances && _financePeriodView
+              ? null
+              : _currency,
         );
         final calendarItems = widget.area == AllSpacesArea.calendar
             ? [for (final row in rows) _calendarItem(row)]
@@ -252,8 +352,22 @@ class _AllSpacesPageState extends ConsumerState<AllSpacesPage> {
           children: [
             OrganizerHeading(
               title: _title(context),
-              titleAccessory: widget.titleAccessory,
-              subtitle: !widget.showDescription
+              titleAccessory: widget.area == AllSpacesArea.finances
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (widget.titleAccessory != null)
+                          widget.titleAccessory!,
+                        FinanceHelpButton(
+                          title: l.organizerFinances,
+                          message: l.allSpacesFinanceDescription,
+                        ),
+                      ],
+                    )
+                  : widget.titleAccessory,
+              subtitle:
+                  !widget.showDescription ||
+                      widget.area == AllSpacesArea.finances
                   ? null
                   : widget.subtitle ??
                         (widget.area == AllSpacesArea.finances
@@ -327,7 +441,33 @@ class _AllSpacesPageState extends ConsumerState<AllSpacesPage> {
               ] else
                 _period(context),
             ],
-            if (widget.area == AllSpacesArea.finances) _period(context),
+            if (widget.area == AllSpacesArea.finances) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    showCheckmark: false,
+                    key: const ValueKey('all-finance-overview-view'),
+                    label: Text(l.financeOverviewTitle),
+                    avatar: const Icon(Icons.calendar_month_outlined, size: 18),
+                    selected: _financePeriodView,
+                    onSelected: (_) =>
+                        setState(() => _financePeriodView = true),
+                  ),
+                  ChoiceChip(
+                    showCheckmark: false,
+                    key: const ValueKey('all-finance-list-view'),
+                    label: Text(l.financeOverviewList),
+                    avatar: const Icon(Icons.list_alt_outlined, size: 18),
+                    selected: !_financePeriodView,
+                    onSelected: (_) =>
+                        setState(() => _financePeriodView = false),
+                  ),
+                ],
+              ),
+              if (!_financePeriodView) _period(context),
+            ],
             if (widget.area == AllSpacesArea.finances) ...[
               if (snapshot.sources.any(
                 (source) => source.canReadFinance && !source.financeComplete,
@@ -345,16 +485,29 @@ class _AllSpacesPageState extends ConsumerState<AllSpacesPage> {
                         widget.onSource(source, AllSpacesArea.finances, null),
                   ),
               ],
-              AllSpacesPayments(snapshot: snapshot, onSource: widget.onSource),
-              AllSpacesFinanceSummary(
-                snapshot: snapshot,
-                month: _month,
-                currency: _currency,
-                onCurrency: (currency) => setState(() => _currency = currency),
+              if (_financePeriodView)
+                _financeOverview(snapshot, rows, now)
+              else
+                AllSpacesFinanceSummary(
+                  snapshot: snapshot,
+                  month: _month,
+                  currency: _currency,
+                  onCurrency: (currency) =>
+                      setState(() => _currency = currency),
+                ),
+              ExpansionTile(
+                title: Text(l.paymentLinkedPayments),
+                children: [
+                  AllSpacesPayments(
+                    snapshot: snapshot,
+                    onSource: widget.onSource,
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
             ],
-            if (visibleRows.isEmpty)
+            if (visibleRows.isEmpty &&
+                !(widget.area == AllSpacesArea.finances && _financePeriodView))
               OrganizerEmpty(
                 icon: Icons.layers_outlined,
                 title: widget.area == AllSpacesArea.calendar && _calendar
@@ -399,16 +552,17 @@ class _AllSpacesPageState extends ConsumerState<AllSpacesPage> {
                     ),
                 ],
               ),
-            for (final row in visibleRows)
-              AllSpacesRowTile(
-                key: ValueKey(
-                  'all-tile-${row.source.key}-${row.type}-${row.id}',
+            if (!(widget.area == AllSpacesArea.finances && _financePeriodView))
+              for (final row in visibleRows)
+                AllSpacesRowTile(
+                  key: ValueKey(
+                    'all-tile-${row.source.key}-${row.type}-${row.id}',
+                  ),
+                  row: row,
+                  onOpen: () => _open(row),
+                  onSource: () =>
+                      widget.onSource(row.source, widget.area, row.id),
                 ),
-                row: row,
-                onOpen: () => _open(row),
-                onSource: () =>
-                    widget.onSource(row.source, widget.area, row.id),
-              ),
           ],
         );
       },

@@ -110,6 +110,19 @@ class _Directory implements AccountDirectoryRepository {
         'crypto_invitation_recipient_unregistered',
       );
     if (op == 'crypto2.receipt.get') return receipt ?? {'outcome': 'unknown'};
+    if (op == 'crypto2.invitations.publishPreauthorization') {
+      final bytes = cryptoBase64(params['commandBase64']);
+      final command = CryptoJson.decode(bytes) as Map;
+      receipt = {
+        'outcome': 'applied',
+        'status': 200,
+        'requestId': command['requestId'],
+        'requestHash': await cryptoSha256(bytes),
+        'authorization': params,
+        'response': {},
+      };
+      return {};
+    }
     throw StateError('unexpected_autoapproval_transport:$op');
   }
 
@@ -174,6 +187,24 @@ class _Manager extends ScopeCryptoManager {
   int reviewCreates = 0, receiptResumes = 0;
   String basis = 'verifiedCheckpoint';
   final reviews = <ScopeRotationReview>[];
+  bool cleanupFails = false;
+  final sendSteps = <String>[];
+  @override
+  Future<void> retireReadersBeforeInvitation(String scopeId) async {
+    sendSteps.add('cleanup');
+    expect(scopeId, fixture.head.scopeId);
+    expect(fixture.original, isEmpty);
+    expect(
+      await fixture.db.rows('SELECT * FROM crypto_invitation_drafts'),
+      isEmpty,
+    );
+    if (cleanupFails) {
+      throw const CryptoAuthorityPending('scope_review_confirmation_required');
+    }
+    fixture.head.additional.removeWhere((row) => row['role'] == 'viewer');
+    fixture.head.hash = 'head-after-retirement';
+  }
+
   @override
   Future<List<ScopeRotationReview>> pendingRotationReviews(
     String scope,
@@ -218,6 +249,7 @@ class _Manager extends ScopeCryptoManager {
     required String actionKey,
     String? deliveryToken,
   }) async {
+    sendSteps.add(op);
     final request = fixture.crypto.randomId();
     final proof = fixture.crypto.signDomain(
       {
@@ -1015,6 +1047,344 @@ void main() {
       },
     );
   }
+  for (final cleanupFails in [false, true]) {
+    test(
+      'fresh member Send waits for direct reader retirement (failure=$cleanupFails)',
+      () async {
+        f.head.additional.add({
+          'accountId': f.peer.accountId,
+          'role': 'viewer',
+          'manageKeys': false,
+        });
+        final manager = f.repository.runtimeManager
+          ..cleanupFails = cleanupFails;
+        if (cleanupFails) {
+          await expectLater(
+            f.send(prepareAcceptance: false),
+            throwsA(
+              isA<CryptoAuthorityPending>().having(
+                (e) => e.reason,
+                'reason',
+                'scope_review_confirmation_required',
+              ),
+            ),
+          );
+          expect(manager.sendSteps, ['cleanup']);
+          expect(
+            await f.db.rows('SELECT * FROM crypto_invitation_drafts'),
+            isEmpty,
+          );
+          expect(await f.intents(), isEmpty);
+          expect(f.directory.writes, 0);
+        } else {
+          await f.send(prepareAcceptance: false);
+          expect(manager.sendSteps, ['cleanup', 'crypto2.invitations.create']);
+          expect(f.original['role'], 'member');
+          expect(f.original['membershipHeadHash'], 'head-after-retirement');
+          expect(f.head.additional, isEmpty);
+        }
+      },
+    );
+  }
+
+  for (final operation in [
+    'create',
+    'resend',
+    'accept',
+    'publishPreauthorization',
+  ]) {
+    for (final applied in [false, true]) {
+      test(
+        'retired viewer $operation only reconciles an exact receipt (applied=$applied)',
+        () async {
+          final id = f.crypto.randomId(), request = f.crypto.randomId();
+          final scope = f.head.scopeId;
+          final payload = <String, dynamic>{
+            'scopeId': scope,
+            'invitationId': id,
+            if (operation != 'publishPreauthorization') 'role': 'viewer',
+          };
+          if (operation == 'publishPreauthorization') {
+            await f.db.execute(
+              'INSERT INTO crypto_invitation_drafts VALUES(?,?,?,NULL)',
+              [
+                f.profile.partition,
+                f.crypto.randomId(),
+                jsonEncode({
+                  'payload': {
+                    'scopeId': scope,
+                    'invitationId': id,
+                    'role': 'viewer',
+                  },
+                }),
+              ],
+            );
+          }
+          final proof = f.crypto.signDomain(
+            {
+              'version': 2,
+              'operation': 'crypto2.invitations.$operation',
+              'requestId': request,
+              'serverId': f.profile.serverId,
+              'accountId': f.profile.accountId,
+              'deviceId': f.profile.deviceId,
+              'signer': 'device',
+              'payload': payload,
+            },
+            f.ownerKey.secretKey,
+            cryptoDirectoryDomain,
+          );
+          final bytes = CryptoJson.encode(proof);
+          await f.db.execute(
+            'INSERT INTO crypto_membership_intents VALUES(?,?,?,?,?,?)',
+            [
+              f.profile.partition,
+              scope,
+              request,
+              'pending',
+              CryptoJson.encode({}),
+              bytes,
+            ],
+          );
+          if (applied) {
+            f.directory.receipt = {
+              'outcome': 'applied',
+              'status': 200,
+              'requestId': request,
+              'requestHash': await cryptoSha256(
+                cryptoBase64(proof['commandBase64']),
+              ),
+              'authorization': proof,
+              'response': {},
+            };
+          }
+          // This old publication has only unsigned draft metadata; its role
+          // cannot be recovered unless the signed parent Send is retained.
+          final missingSend =
+              operation == 'publishPreauthorization' && !applied;
+          final resume = ScopeCryptoManager(f.access).resume(scope);
+          if (missingSend) {
+            await expectLater(
+              resume,
+              throwsA(
+                isA<CryptoAuthorityPending>().having(
+                  (e) => e.reason,
+                  'reason',
+                  'invitation_proof_pending',
+                ),
+              ),
+            );
+          } else {
+            await resume;
+          }
+          final row = (await f.db.rows(
+            'SELECT state,authorization FROM crypto_membership_intents WHERE intent_id=?',
+            [request],
+          )).single;
+          expect(
+            row['state'],
+            applied
+                ? 'confirmed'
+                : missingSend
+                ? 'pending'
+                : 'retiredInvitation',
+          );
+          expect(row['authorization'], bytes);
+          expect(f.directory.calls, 1);
+          expect(f.directory.writes, 0);
+        },
+      );
+    }
+  }
+
+  test(
+    'a late exact receipt reconciles a retired viewer command without sending it',
+    () async {
+      final manager = ScopeCryptoManager(f.access);
+      final scope = f.head.scopeId, request = f.crypto.randomId();
+      const operation = 'crypto2.invitations.accept';
+      final payload = {
+        'scopeId': scope,
+        'invitationId': f.crypto.randomId(),
+        'role': 'viewer',
+      };
+      final proof = f.crypto.signDomain(
+        {
+          'version': 2,
+          'operation': operation,
+          'requestId': request,
+          'serverId': f.profile.serverId,
+          'accountId': f.profile.accountId,
+          'deviceId': f.profile.deviceId,
+          'signer': 'device',
+          'payload': payload,
+        },
+        f.ownerKey.secretKey,
+        cryptoDirectoryDomain,
+      );
+      await f.db.execute(
+        'INSERT INTO crypto_membership_action_keys VALUES(?,?,?,?)',
+        [f.profile.partition, scope, 'accept:old', request],
+      );
+      await f.db.execute(
+        'INSERT INTO crypto_membership_intents VALUES(?,?,?,?,?,?)',
+        [
+          f.profile.partition,
+          scope,
+          request,
+          'pending',
+          CryptoJson.encode({}),
+          CryptoJson.encode(proof),
+        ],
+      );
+      await manager.resume(scope);
+      f.directory.receipt = {
+        'outcome': 'applied',
+        'status': 200,
+        'requestId': request,
+        'requestHash': await cryptoSha256(cryptoBase64(proof['commandBase64'])),
+        'authorization': proof,
+        'response': {'state': 'consumed'},
+      };
+      final result = await manager.invitationCommand(
+        operation,
+        scope,
+        payload,
+        actionKey: 'accept:old',
+      );
+      expect(result['state'], 'consumed');
+      final row = (await f.db.rows(
+        'SELECT state,authorization FROM crypto_membership_intents WHERE intent_id=?',
+        [request],
+      )).single;
+      expect(row['state'], 'confirmed');
+      expect(row['authorization'], CryptoJson.encode(proof));
+      expect(f.directory.writes, 0);
+    },
+  );
+
+  for (final signedRole in ['viewer', 'member']) {
+    test(
+      'staged publication checks the signed $signedRole role despite member draft metadata',
+      () async {
+        final op = 'crypto2.invitations.publishPreauthorization';
+        final id = f.crypto.randomId(), scope = f.head.scopeId;
+        final sourceRequest = f.crypto.randomId(),
+            publishRequest = f.crypto.randomId();
+        Map<String, dynamic> sign(
+          String operation,
+          String request,
+          Map payload,
+        ) => f.crypto.signDomain(
+          {
+            'version': 2,
+            'operation': operation,
+            'requestId': request,
+            'serverId': f.profile.serverId,
+            'accountId': f.profile.accountId,
+            'deviceId': f.profile.deviceId,
+            'signer': 'device',
+            'payload': payload,
+          },
+          f.ownerKey.secretKey,
+          cryptoDirectoryDomain,
+        );
+        final source = sign('crypto2.invitations.create', sourceRequest, {
+          'scopeId': scope,
+          'invitationId': id,
+          'role': signedRole,
+          'preauthorization': {
+            'member': {'role': signedRole},
+          },
+        });
+        final publish = sign(op, publishRequest, {
+          'scopeId': scope,
+          'invitationId': id,
+        });
+        await f.db.execute(
+          'INSERT INTO crypto_invitation_drafts VALUES(?,?,?,NULL)',
+          [
+            f.profile.partition,
+            'send',
+            jsonEncode({
+              'payload': {
+                'scopeId': scope,
+                'invitationId': id,
+                'role': 'member',
+              },
+            }),
+          ],
+        );
+        await f.db.execute(
+          'INSERT INTO crypto_membership_action_keys VALUES(?,?,?,?)',
+          [f.profile.partition, scope, 'invite:send', sourceRequest],
+        );
+        for (final row in [
+          (sourceRequest, 'confirmed', source),
+          (publishRequest, 'pending', publish),
+        ]) {
+          await f.db.execute(
+            'INSERT INTO crypto_membership_intents VALUES(?,?,?,?,?,?)',
+            [
+              f.profile.partition,
+              scope,
+              row.$1,
+              row.$2,
+              CryptoJson.encode({}),
+              CryptoJson.encode(row.$3),
+            ],
+          );
+        }
+        await ScopeCryptoManager(f.access).resume(scope);
+        expect(f.directory.writes, signedRole == 'member' ? 1 : 0);
+        final row = (await f.db.rows(
+          'SELECT state FROM crypto_membership_intents WHERE intent_id=?',
+          [publishRequest],
+        )).single;
+        expect(
+          row['state'],
+          signedRole == 'member' ? 'confirmed' : 'retiredInvitation',
+        );
+      },
+    );
+  }
+
+  test(
+    'retired signed Send closes old foreground approval without disclosing keys',
+    () async {
+      await f.send(prepareAcceptance: false);
+      final row = (await f.intents()).single;
+      final saved =
+          jsonDecode(utf8.decode((row['payload'] as List).cast<int>())) as Map;
+      final command =
+          CryptoJson.decode(cryptoBase64(f.originalProof['commandBase64']))
+              as Map;
+      command['payload']['role'] = 'viewer';
+      saved['payload']['role'] = 'viewer';
+      final proof = f.crypto.signDomain(
+        Map<String, dynamic>.from(command),
+        f.ownerKey.secretKey,
+        cryptoDirectoryDomain,
+      );
+      await f.db.execute(
+        'UPDATE crypto_membership_intents SET authorization=? WHERE partition=? AND intent_id=?',
+        [CryptoJson.encode(proof), f.profile.partition, command['requestId']],
+      );
+      await f.db.execute(
+        'UPDATE crypto_membership_intents SET payload=? WHERE partition=? AND intent_id=?',
+        [CryptoJson.encode(saved), f.profile.partition, row['intent_id']],
+      );
+      final summary = await f.run();
+      expect(summary.completed, 0);
+      expect(f.repository.acceptanceReads, 0);
+      expect(f.repository.admits, 0);
+      expect(
+        (await f.intents()).single['state'],
+        'invitationForegroundApprovalClosed',
+      );
+    },
+  );
+
   test(
     'new generic manager resume skips foreground automatic staged command',
     () async {

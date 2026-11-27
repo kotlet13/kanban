@@ -343,6 +343,16 @@ extension ForegroundInvitationApproval on InviteCryptoRepository {
             !samePreauthorizationValue(command['payload'], original)) {
           throw const FormatException('crypto_invitation_auto_binding');
         }
+        if (original['role'] != 'member') {
+          if (reconcileCompleted) {
+            throw const CryptoAuthorityPending('invitation_invalid');
+          }
+          await store.database.execute(
+            "UPDATE crypto_membership_intents SET state='invitationForegroundApprovalClosed' WHERE partition=? AND scope_id=? AND intent_id=? AND state='invitationForegroundApproval'",
+            [store.partition, scope, row['intent_id']],
+          );
+          continue;
+        }
         _foregroundGuard(current);
         final list = lists[scope] ??= (await dispatch('invitations3.list', {
           'scopeId': scope,

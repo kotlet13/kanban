@@ -266,6 +266,10 @@ class _CryptoInvitationPageState extends State<CryptoInvitationPage>
     if (mounted && _current) setState(() => _approved = true);
   }, reconcileOnError: widget.scopeId != null);
 
+  bool get _retiredInvitation =>
+      _invite != null &&
+      verifiedInvitationPayload(_invite!)['role'] != 'member';
+
   bool get _canDecline =>
       widget.declineSupported &&
       widget.scopeId == null &&
@@ -379,7 +383,9 @@ class _CryptoInvitationPageState extends State<CryptoInvitationPage>
                     const SizedBox(height: 16),
                     Text(l.cryptoInvitationContentAccess),
                   ],
+                  if (_retiredInvitation) Text(l.sharingRetiredInvitation),
                   if (_invite != null &&
+                      !_retiredInvitation &&
                       !_pending &&
                       !_declined &&
                       !_approved &&

@@ -12,6 +12,7 @@ import '../state/local_spaces_provider.dart';
 import '../state/local_notification_preferences_provider.dart';
 import 'local_notification_scheduler.dart';
 import 'notification_providers.dart';
+import 'reminder_notice_copy.dart';
 
 /// Capture nullable collaboration authority before iterating local snapshots or
 /// awaiting plans. Local scheduling does not require a collaboration session.
@@ -236,8 +237,10 @@ class _LocalNotificationCoordinatorState
                       true))
           LocalNotificationRequest(
             plan: plan,
-            title: l.organizerAppName,
-            body: l.notificationPrivateReminder,
+            title: ReminderNoticeCopy(
+              l.localeName,
+            ).title(ReminderNoticeCopy.kindForPlan(plan)),
+            body: ReminderNoticeCopy(l.localeName).body,
             languageCode: l.localeName,
             sound: plan.target.isPersonal
                 ? localSettings(plan).sound

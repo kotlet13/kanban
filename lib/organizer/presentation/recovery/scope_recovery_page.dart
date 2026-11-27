@@ -72,11 +72,11 @@ class _ScopeRecoveryPageState extends ConsumerState<ScopeRecoveryPage> {
   });
   Future<void> _editMembers() => _run(() async {
     final head = await manager.access.recoveryCandidateHead(widget.scopeId);
+    final retained = await manager.membersAfterReaderRetirement(head);
     if (_current) {
       setState(
-        () => _members = [
-          for (final m in head.members) Map<String, dynamic>.from(m),
-        ],
+        () =>
+            _members = [for (final m in retained) Map<String, dynamic>.from(m)],
       );
     }
   });
@@ -312,45 +312,44 @@ class _ScopeRecoveryPageState extends ConsumerState<ScopeRecoveryPage> {
                         subtitle: Text(
                           (member['accountId'] as String).substring(0, 8),
                         ),
-                        trailing: DropdownButton<String>(
-                          value: member['role'],
-                          items: [
-                            DropdownMenuItem(
-                              value: 'owner',
-                              child: Text(l.cryptoScopeOwner),
-                            ),
-                            DropdownMenuItem(
-                              value: 'member',
-                              child: Text(l.cryptoScopeMember),
-                            ),
-                            DropdownMenuItem(
-                              value: 'viewer',
-                              child: Text(l.cryptoScopeViewer),
-                            ),
-                            DropdownMenuItem(
-                              value: 'remove',
-                              child: Text(l.cryptoScopeRemoveMember),
-                            ),
-                          ],
-                          onChanged: _busy
-                              ? null
-                              : (value) => setState(() {
-                                  if (value == 'remove') {
-                                    _members!.remove(member);
-                                  } else {
-                                    if (value == 'owner')
-                                      for (final other in _members!) {
-                                        if (other['role'] == 'owner') {
-                                          other['role'] = 'member';
-                                          other['manageKeys'] = false;
+                        trailing: member['role'] == 'viewer'
+                            ? Text(l.cryptoScopeViewer)
+                            : DropdownButton<String>(
+                                value: member['role'],
+                                items: [
+                                  DropdownMenuItem(
+                                    value: 'owner',
+                                    child: Text(l.cryptoScopeOwner),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'member',
+                                    child: Text(l.cryptoScopeMember),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'remove',
+                                    child: Text(l.cryptoScopeRemoveMember),
+                                  ),
+                                ],
+                                onChanged: _busy
+                                    ? null
+                                    : (value) => setState(() {
+                                        if (value == 'remove') {
+                                          _members!.remove(member);
+                                        } else {
+                                          if (value == 'owner')
+                                            for (final other in _members!) {
+                                              if (other['role'] == 'owner') {
+                                                other['role'] = 'member';
+                                                other['manageKeys'] = false;
+                                              }
+                                            }
+                                          member['role'] = value;
+                                          member['manageKeys'] =
+                                              value == 'owner';
                                         }
-                                      }
-                                    member['role'] = value;
-                                    member['manageKeys'] = value == 'owner';
-                                  }
-                                  _accepted = false;
-                                }),
-                        ),
+                                        _accepted = false;
+                                      }),
+                              ),
                       ),
                   ],
                   CheckboxListTile(

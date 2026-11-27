@@ -119,6 +119,22 @@ SharedScope sharingScope({
   revoked: revoked,
   blocked: blocked,
 );
+SharedScope sharingLeadershipProject({
+  bool revoked = false,
+  String? projectRootId,
+}) => SharedScope(
+  id: sharingScopeId,
+  name: 'Shared organization project',
+  kind: SharedScopeKind.project,
+  role: SharedRole.viewer,
+  accessSource: 'leadership',
+  accessPolicyVersion: 2,
+  organizationLeader: true,
+  parentScopeKind: SharedScopeKind.organization,
+  parentScopeId: 'organization',
+  projectRootId: projectRootId,
+  revoked: revoked,
+);
 SharedScopeData sharingData() => SharedScopeData(
   shoppingLists: [
     LocalShoppingList(

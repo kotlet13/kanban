@@ -24,12 +24,17 @@ import 'package:kanban/organizer/state/organizer_provider.dart';
 import 'sharing_ui_fixture.dart';
 
 class MenuController extends SharingUiController {
-  MenuController({SharedRole role = SharedRole.owner})
+  MenuController({SharedRole role = SharedRole.owner, SharedScope? scope})
     : super(
         initial: CollaborationState(
           session: sharingSession(),
           selectedSpaceId: sharingScopeId,
-          scopes: [sharingScope(role: role)],
+          scopes: [
+            scope ??
+                (role == SharedRole.viewer
+                    ? sharingLeadershipProject()
+                    : sharingScope(role: role)),
+          ],
           data: {sharingScopeId: sharingData()},
         ),
       );
@@ -267,7 +272,7 @@ void main() {
               actions: CollaborationActions(
                 context,
                 ref,
-                sharingScope(role: SharedRole.viewer),
+                sharingLeadershipProject(),
                 sharingData(),
               ),
               reportScopeId: sharingScopeId,
@@ -424,7 +429,11 @@ void main() {
   testWidgets(
     'garden overview and collapsed people show no reporting buttons; details remain reportable read-only',
     (tester) async {
-      final controller = MenuController(role: SharedRole.viewer);
+      final archivedHousehold = SharedScope.fromJson({
+        ...sharingScope(role: SharedRole.member).toJson(),
+        'archived': true,
+      });
+      final controller = MenuController(scope: archivedHousehold);
       await pumpMenu(tester, controller, const GardenPage());
       expect(find.byType(SharedContentActionsMenu), findsNothing);
       expect(find.byIcon(Icons.flag_outlined), findsNothing);
@@ -454,7 +463,7 @@ void main() {
             ),
           ],
           tasks: const [],
-          scope: sharingScope(role: SharedRole.viewer),
+          scope: sharingLeadershipProject(),
           readOnly: true,
         ),
       );

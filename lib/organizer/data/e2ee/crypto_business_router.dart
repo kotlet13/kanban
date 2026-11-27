@@ -1,3 +1,4 @@
+import '../../diagnostics/notification_open_timing.dart';
 import 'crypto_active_outbox.dart';
 import 'crypto_verified_dispatch_reads.dart';
 import 'crypto_account_directory_changes.dart';
@@ -74,6 +75,50 @@ part 'crypto_record_policy_business.dart';
 part 'crypto_record_restore.dart';
 part 'crypto_visible_task_scope.dart';
 part 'crypto_accepted_scope.dart';
+
+/// One coordinator pass can plan a fresh inventory read after its own verified
+/// shopping projection. The hint carries no authorization or content.
+class ShoppingUploadSyncPass {
+  ShoppingUploadSyncPass._(this.session);
+  final DeviceSession session;
+  static final _zoneKey = Object();
+  String? _scope;
+  CryptoReadContext? _read;
+  final _age = Stopwatch();
+  bool _active = true;
+
+  static Future<T> run<T>(
+    DeviceSession session,
+    Future<T> Function() body,
+  ) async {
+    final pass = ShoppingUploadSyncPass._(session);
+    try {
+      return await runZoned(body, zoneValues: {_zoneKey: pass});
+    } finally {
+      pass._active = false;
+    }
+  }
+
+  static ShoppingUploadSyncPass? get _current {
+    final pass = Zone.current[_zoneKey];
+    return pass is ShoppingUploadSyncPass && pass._active ? pass : null;
+  }
+
+  void _remember(DeviceSession current, String scope, CryptoReadContext read) {
+    if (!identical(session, current)) return;
+    _scope = scope;
+    _read = read;
+    _age
+      ..reset()
+      ..start();
+  }
+
+  CryptoReadContext? _take(DeviceSession current, String scope) {
+    if (!identical(session, current) || _scope != scope) return null;
+    _scope = null;
+    return _age.elapsed < const Duration(seconds: 5) ? _read : null;
+  }
+}
 
 /// Catalog/cache IDs are discovery candidates only. A verified signed child
 /// descriptor admits exactly the parent whose purpose-separated token matches.
@@ -628,7 +673,14 @@ class CryptoBusinessRouter
         sharedAccess ??
         download?.access ??
         combined?.access ??
-        SessionCryptoAccess(account: account);
+        SessionCryptoAccess(
+          account: account,
+          singleScopeId:
+              RegExp(r'^sync[2-6]?\.(push|pull)$').hasMatch(operation) &&
+                  isSharedUuid(params['scopeId'])
+              ? params['scopeId'] as String
+              : null,
+        );
     final combinedRead =
         combined != null &&
         (RegExp(
@@ -1202,11 +1254,13 @@ class CryptoBusinessSession {
     final own = await account.directory.requireFresh();
     final result = <Map<String, dynamic>>[];
     final pending = <String>[];
+    final revoked = <String>[], deleted = <String>[];
     final discovered = await catalog();
     final descriptors = <String, Map<String, dynamic>>{};
     for (final scope in discovered) {
       final projected = await _projectScopeForRead(scope, descriptors);
       if (projected.pending) pending.add(scope['id'] as String);
+      if (projected.denied) revoked.add(scope['id'] as String);
       if (projected.value != null) result.add(projected.value!);
     }
     for (final scope in result) {
@@ -1234,7 +1288,6 @@ class CryptoBusinessSession {
             .toSet()
             .toList()
           ..sort();
-    final revoked = <String>[], deleted = <String>[];
     for (var start = 0; start < omitted.length; start += 50) {
       final requested = omitted.skip(start).take(50).toList();
       if (!account.directory.isCurrent()) {
@@ -1319,7 +1372,9 @@ class CryptoBusinessSession {
 
   Future<Map<String, dynamic>> members(String scope) async {
     final head = await access.currentHead(scope, online: true);
-    final displayedMembers = await access.acceptedMembersForDisplay(head);
+    final displayedMembers = (await access.acceptedMembersForDisplay(
+      head,
+    )).where((member) => member['role'] != 'viewer');
     final descriptor = await access.verifiedScopeDescriptor(scope);
     final organization = descriptor['kind'] == 'organization';
     final leaders = descriptor['leaderAccountIds'];
@@ -1912,19 +1967,49 @@ class CryptoBusinessSession {
     await rateLimitedRead(scopeId, domain, () async {
       // A rate-limit retry is a new attempt too; never retain its predecessor.
       _completionDiagnostics.remove((scopeId, domain));
-      await access.ensureScopeReadKeys(scopeId, domain);
-      await queue.pull(
-        scopeId: scopeId,
-        domain: domain,
-        accessRevision: (await access.readContext(
-          scopeId,
-          domain,
-        )).accessRevision,
+      await NotificationOpenTiming.measure(
+        NotificationTimingStage.readKeys,
+        () => access.ensureScopeReadKeys(scopeId, domain),
+      );
+      final uploaded = attest && domain == 'content'
+          ? ShoppingUploadSyncPass._current?._take(
+              account.directory.session,
+              scopeId,
+            )
+          : null;
+      final inventory = await NotificationOpenTiming.measure(
+        NotificationTimingStage.pullRecords,
+        () async {
+          final revision = (await access.readContext(
+            scopeId,
+            domain,
+          )).accessRevision;
+          final lease = uploaded == null
+              ? null
+              : await access.verifiedReadLease();
+          if (lease != null && uploaded != null) {
+            return queue.pullAfterShoppingUpload(
+              scopeId: scopeId,
+              accessRevision: revision,
+              uploaded: uploaded,
+              leaseCurrent: () => access.isVerifiedReadLeaseCurrent(lease),
+            );
+          }
+          await queue.pull(
+            scopeId: scopeId,
+            domain: domain,
+            accessRevision: revision,
+          );
+          return null;
+        },
       );
       if (attest) {
-        final step = await CryptoDomainCheckpointPublisher(
-          this,
-        ).publish(scopeId, domain);
+        final step = await NotificationOpenTiming.measure(
+          NotificationTimingStage.checkpoint,
+          () => CryptoDomainCheckpointPublisher(
+            this,
+          ).publish(scopeId, domain, firstInventory: inventory),
+        );
         if (step != PaymentCheckpointStep.complete &&
             step != PaymentCheckpointStep.reusableCheckpoint) {
           if (_completionDiagnostics.length >= 20) {
@@ -1933,12 +2018,21 @@ class CryptoBusinessSession {
           _completionDiagnostics[(scopeId, domain)] =
               PaymentCompletionDiagnostics(checkpointStep: step);
         }
-        final read = await access.readContext(scopeId, domain);
-        if (await hasReusableCheckpoint(scopeId, domain, read)) {
-          // Outside the projection/checkpoint SQL transaction: the included own
-          // account event anchors only the fully verified observed snapshot.
-          await CryptoScopeObservations(account).observe(access, scopeId);
-        }
+        // Publishing may invalidate the enclosing read operation. Group the
+        // completion reads in a new bounded subtree so each checkpoint proof
+        // shares its freshly verified authority. A write, changed pin/session,
+        // lifecycle transition or expiry still retires that authority normally.
+        await access.withVerifiedOperation(() async {
+          final read = await access.readContext(scopeId, domain);
+          if (await hasReusableCheckpoint(scopeId, domain, read)) {
+            // Outside the projection/checkpoint SQL transaction: the included own
+            // account event anchors only the fully verified observed snapshot.
+            await NotificationOpenTiming.measure(
+              NotificationTimingStage.observeScope,
+              () => CryptoScopeObservations(account).observe(access, scopeId),
+            );
+          }
+        });
       }
     });
     if (domain == 'finance' &&
@@ -3334,13 +3428,11 @@ class CryptoBusinessSession {
     if (staged['state'] != 'applied') {
       throw const CryptoAuthorityPending('crypto_business_delivery_pending');
     }
+    final projectedRead = await access.readContext(scopeId, domain);
     await queue.pull(
       scopeId: scopeId,
       domain: domain,
-      accessRevision: (await access.readContext(
-        scopeId,
-        domain,
-      )).accessRevision,
+      accessRevision: projectedRead.accessRevision,
     );
     final command = Map<String, dynamic>.from(
       CryptoJson.decode(
@@ -3390,6 +3482,16 @@ class CryptoBusinessSession {
       partition: p,
       requestId: retry['request_id'] as String,
     );
+    if (domain == 'content' &&
+        type == 'shoppingItem' &&
+        expectedRevision == 0 &&
+        raw != null) {
+      ShoppingUploadSyncPass._current?._remember(
+        account.directory.session,
+        scopeId,
+        projectedRead,
+      );
+    }
   }
 
   Future<void> requirePreparedRecordProof(Map<String, dynamic> proof) async {

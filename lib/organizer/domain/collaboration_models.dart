@@ -134,10 +134,10 @@ class SharedScope {
     this.metadataRevision = 0,
     this.sequence = 0,
     this.archived = false,
-    this.revoked = false,
+    bool revoked = false,
     this.deleted = false,
     this.blocked = false,
-  });
+  }) : _revoked = revoked;
   final String id;
   final String name;
   final SharedScopeKind kind;
@@ -155,7 +155,54 @@ class SharedScope {
   final int metadataRevision;
   final SharedRole role;
   final bool archived;
-  final bool revoked;
+  final bool _revoked;
+  // Older rows and signed rosters can still contain the retired direct role.
+  // Policy 2 projects separately granted access to their organization's leaders.
+  bool get retiredReader =>
+      role == SharedRole.viewer &&
+      !(kind == SharedScopeKind.project &&
+          accessPolicyVersion == 2 &&
+          accessSource == 'leadership' &&
+          organizationLeader &&
+          parentSpaceId != null &&
+          parentScopeKind == SharedScopeKind.organization);
+  bool get requiresCachedParent =>
+      kind == SharedScopeKind.project &&
+      (accessSource == 'leadership' || accessSource == 'spaceMembership');
+
+  /// A cached project projection can depend on another membership. Resolve
+  /// only that source, so a direct project invitation remains independent.
+  SharedScope resolveCachedParent(SharedScope? parent) {
+    if (!requiresCachedParent || revoked) return this;
+    final leadership = accessSource == 'leadership';
+    final admitted =
+        parent != null &&
+        parent.id == parentSpaceId &&
+        parent.kind == parentScopeKind &&
+        parent.accessSource == 'direct' &&
+        parent.canRead &&
+        !parent.deleted &&
+        parent.role != SharedRole.viewer &&
+        (leadership
+            ? accessPolicyVersion == 2 &&
+                  parent.accessPolicyVersion == 2 &&
+                  parent.kind == SharedScopeKind.organization &&
+                  organizationLeader &&
+                  (parent.isOwner || parent.organizationLeader)
+            : accessPolicyVersion == 3 &&
+                  parent.accessPolicyVersion == 3 &&
+                  const {
+                    SharedScopeKind.household,
+                    SharedScopeKind.organization,
+                  }.contains(parent.kind));
+    if (!admitted) return SharedScope.fromJson({...toJson(), 'revoked': true});
+    if (parent.archived && !archived) {
+      return SharedScope.fromJson({...toJson(), 'archived': true});
+    }
+    return this;
+  }
+
+  bool get revoked => _revoked || retiredReader;
   final bool deleted;
   final bool blocked;
 

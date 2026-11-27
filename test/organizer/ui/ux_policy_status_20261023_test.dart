@@ -24,7 +24,7 @@ void main() {
                   id: scopeId,
                   name: 'Project',
                   kind: SharedScopeKind.project,
-                  role: SharedRole.viewer,
+                  role: SharedRole.member,
                 ),
               ],
               sharedContentPolicy: accepted == null

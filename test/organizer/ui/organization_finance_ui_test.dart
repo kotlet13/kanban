@@ -198,6 +198,7 @@ Future<void> pumpFinance(
   double width = 390,
   double scale = 1,
   bool route = false,
+  bool overview = false,
   Widget Function(BuildContext, WidgetRef, CollaborationState)? content,
 }) async {
   tester.view.physicalSize = Size(width, 1200);
@@ -252,6 +253,43 @@ Future<void> pumpFinance(
     ),
   );
   await tester.pumpAndSettle();
+  if (!overview && find.byType(SharedFinanceLedger).evaluate().isNotEmpty) {
+    await showLedgerEntries(tester);
+  }
+}
+
+/// These existing controls exercise editing and filtering rather than the new
+/// collapsed default. Select its explicit all-entries alternative first.
+Future<void> showLedgerEntries(WidgetTester tester) async {
+  final ledger = find.byType(SharedFinanceLedger).last;
+  await tap(
+    tester,
+    find.descendant(of: ledger, matching: find.text('Vsi zapisi')),
+  );
+  final filters = find.descendant(
+    of: ledger,
+    matching: find.byKey(const ValueKey('shared-finance-filters')),
+  );
+  if (find
+      .descendant(
+        of: filters,
+        matching: find.byType(DropdownButtonFormField<String>),
+      )
+      .evaluate()
+      .isEmpty) {
+    await tap(
+      tester,
+      find.descendant(of: filters, matching: find.text('Filtri')),
+    );
+  }
+  final accounts = find.descendant(
+    of: ledger,
+    matching: find.byKey(const ValueKey('shared-finance-accounts')),
+  );
+  await tap(
+    tester,
+    find.descendant(of: accounts, matching: find.text('Računi')),
+  );
 }
 
 Future<void> tap(WidgetTester tester, Finder finder) async {
@@ -341,15 +379,15 @@ void main() {
     },
   );
   testWidgets(
-    'parent add routes selected project income to its canonical scope',
+    'parent add creates income directly in the selected parent scope',
     (tester) async {
       final controller = FinanceController(fixture());
       await pumpFinance(tester, controller);
       await tap(tester, find.text('Dodaj zapis'));
-      await tap(tester, find.text('Dogodek').last);
+      expect(find.text('Dodaj v prostor'), findsNothing);
       await fillEntry(tester, income: true);
       expect(controller.entriesCreated, [
-        ('project', 'bank', 'org', FinanceEntryKind.income, 1200),
+        ('org', 'bank', null, FinanceEntryKind.income, 1200),
       ]);
     },
   );
@@ -360,7 +398,6 @@ void main() {
     await pumpFinance(tester, controller);
     await captureFinance(tester, 'parent-390');
     await tap(tester, find.text('Dodaj zapis'));
-    await tap(tester, find.text('TriparNA · Brez projekta'));
     await fillEntry(tester);
     expect(controller.entriesCreated, [
       ('org', 'bank', null, FinanceEntryKind.expense, 1200),
@@ -373,8 +410,16 @@ void main() {
       await pumpFinance(tester, controller, scopeId: project.id);
       await tap(tester, find.text('Računi prostora'));
       expect(
-        find.textContaining('Nov račun ustvarite v nadrejenem prostoru.'),
+        find.byKey(const ValueKey('space-finance-choice-bank')),
         findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('space-finance-add-account')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('space-finance-overview-bank')),
+        findsNothing,
       );
       expect(find.byKey(const ValueKey('sharing-name')), findsNothing);
       expect(controller.accountsCreated, isEmpty);
@@ -475,6 +520,7 @@ void main() {
     final controller = FinanceController(fixture());
     await pumpFinance(tester, controller, scopeId: project.id);
     await tap(tester, find.text('Računi prostora'));
+    await tap(tester, find.byKey(const ValueKey('space-finance-add-account')));
     await tester.enterText(
       find.byKey(const ValueKey('sharing-name')),
       'Račun organizacije',
@@ -593,7 +639,13 @@ void main() {
       );
       await tap(tester, find.text('Uredi opravilo'));
       expect(
-        find.byKey(const ValueKey('task-cost-account-EUR')),
+        find.byWidgetPredicate(
+          (widget) =>
+              widget.key is ValueKey<String> &&
+              (widget.key! as ValueKey<String>).value.startsWith(
+                'task-cost-account-EUR-',
+              ),
+        ),
         findsOneWidget,
       );
       expect(
@@ -603,6 +655,11 @@ void main() {
       await tester.enterText(
         find.byKey(const ValueKey('organizer-title-field')),
         'Posodobljena priprava',
+      );
+      // The current editor sends a paired write only when the cost changes.
+      await tester.enterText(
+        find.byKey(const ValueKey('task-cost-amount')),
+        '310,00',
       );
       await tap(tester, find.byKey(const ValueKey('organizer-save')));
       expect(controller.savedCost?.ledgerAccountId, 'bank');
@@ -654,7 +711,16 @@ void main() {
         find.byKey(const ValueKey('task-cost-amount')),
         '25,00',
       );
-      await tap(tester, find.byKey(const ValueKey('task-cost-account-EUR')));
+      await tap(
+        tester,
+        find.byWidgetPredicate(
+          (widget) =>
+              widget.key is ValueKey<String> &&
+              (widget.key! as ValueKey<String>).value.startsWith(
+                'task-cost-account-EUR-',
+              ),
+        ),
+      );
       await tap(
         tester,
         find.text('TRR prostora · Račun nadrejenega prostora').last,

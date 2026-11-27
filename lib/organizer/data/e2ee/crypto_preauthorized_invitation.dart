@@ -137,6 +137,7 @@ final class VerifiedPreauthorizedInvitationAdmission {
           freshAccess['accessBasis'],
         ) ||
         p['expectedAccessRevision'] != freshAccess['expectedAccessRevision'] ||
+        p['role'] != 'member' ||
         pre['member'] is! Map ||
         pre['member']['accountId'] != recipientDirectory.accountId ||
         p['recipient']['accountId'] != recipientDirectory.accountId ||
@@ -196,42 +197,59 @@ final class VerifiedPreauthorizedInvitationAdmission {
       access.identities.fingerprint(directory),
     );
     if (scopeId != invitationScopeId) {
-      final parent = await access.currentHead(invitationScopeId, online: true);
-      if (!parent.invitationPreauthorizations.any(
-        (c) => samePreauthorizationValue(c, condition),
-      )) {
-        throw const CryptoAuthorityPending(
-          'crypto_invitation_preauthorization_parent',
-        );
-      }
+      await _requireCurrentParent(scopeId);
     }
   }
 
-  Future<VerifiedPreauthorizedInvitationAdmission> forChild(
-    String child,
-  ) async {
+  Future<void> _requireCurrentParent(String child) async {
     final parent = await access.currentHead(invitationScopeId, online: true);
     final parentDescriptor = await access.verifiedScopeDescriptor(
       invitationScopeId,
       online: true,
     );
-    final source = await access.recoveryCandidateHead(child);
     final descriptor = await access.verifiedScopeDescriptor(
       child,
       online: true,
     );
-    if (parentDescriptor['accessPolicyVersion'] != 3 ||
+    final parentMember = parent.members
+        .where((m) => m['accountId'] == recipientAccountId)
+        .firstOrNull;
+    if (!const {
+          'organization',
+          'household',
+        }.contains(parentDescriptor['kind']) ||
+        parentDescriptor['accessPolicyVersion'] != 3 ||
         descriptor['accessPolicyVersion'] != 3 ||
         descriptor['kind'] != 'project' ||
         descriptor['parentScopeToken'] !=
             await CryptoLifecycleEvidence(
               access,
             ).parentToken(child, invitationScopeId) ||
+        parentMember == null ||
+        parentMember['role'] != 'member' ||
+        [
+          'rootSigningKeyBase64',
+          'rootEncryptionKeyBase64',
+          'recoveryRootEpochId',
+          'identityEpochId',
+          'deviceSnapshotHash',
+        ].any((field) => parentMember[field] != member[field]) ||
         !parent.invitationPreauthorizations.any(
           (c) => samePreauthorizationValue(c, condition),
-        ) ||
-        source.member(access.account.directory.accountId)['manageKeys'] !=
-            true) {
+        )) {
+      throw const CryptoAuthorityPending(
+        'crypto_invitation_preauthorization_parent',
+      );
+    }
+  }
+
+  Future<VerifiedPreauthorizedInvitationAdmission> forChild(
+    String child,
+  ) async {
+    await _requireCurrentParent(child);
+    final source = await access.recoveryCandidateHead(child);
+    if (source.member(access.account.directory.accountId)['manageKeys'] !=
+        true) {
       throw const CryptoAuthorityPending(
         'crypto_invitation_preauthorization_parent',
       );
@@ -248,7 +266,11 @@ final class VerifiedPreauthorizedInvitationAdmission {
       sourceHeadHash: source.headHash,
       financeOnly: false,
     );
-    final role = member['role'] == 'viewer' ? 'viewer' : 'member';
+    if (member['role'] != 'member') {
+      throw const CryptoAuthorityPending(
+        'crypto_invitation_preauthorization_parent',
+      );
+    }
     return VerifiedPreauthorizedInvitationAdmission._(
       access: access,
       scopeId: child,
@@ -260,15 +282,14 @@ final class VerifiedPreauthorizedInvitationAdmission {
       proof: proof,
       member: Map.unmodifiable({
         ...member,
-        'role': role,
+        'role': 'member',
         'financeRole': !policy.enabled
             ? 'none'
-            : role == 'viewer' ||
-                  lifecycle['ownArchived'] == true ||
+            : lifecycle['ownArchived'] == true ||
                   lifecycle['inheritedArchived'] == true
             ? 'read'
             : 'write',
-        'manageKeys': role != 'viewer',
+        'manageKeys': true,
       }),
     );
   }

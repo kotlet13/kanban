@@ -123,7 +123,9 @@ extension CollaborationAcceptedScopeActions on CollaborationRepository {
     ];
     await database.transaction(() async {
       await checkCurrent();
-      if (jsonEncode(before) != jsonEncode(await local()) ||
+      final current = await database.resolveCachedParent(partition, scope);
+      if (!current.canRead ||
+          jsonEncode(before) != jsonEncode(await local()) ||
           jsonEncode(priorCursors) !=
               jsonEncode(
                 await database.rows(

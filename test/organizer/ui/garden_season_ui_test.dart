@@ -6,6 +6,7 @@ import 'package:kanban/organizer/domain/garden_models.dart';
 import 'package:kanban/organizer/presentation/garden/garden_canvas.dart';
 import 'package:kanban/organizer/presentation/garden/garden_editor.dart';
 import 'package:kanban/organizer/presentation/garden/garden_page.dart';
+import 'package:kanban/organizer/presentation/garden/garden_playground.dart';
 import 'package:kanban/organizer/state/garden_provider.dart';
 
 const gardenId = '10000000-0000-4000-8000-000000000001';
@@ -82,13 +83,20 @@ class GardenUiController extends GardenController {
   @override
   Future<GardenSnapshot> build() async => GardenSnapshot(gardens: [garden]);
   @override
-  Future<void> updateGarden(
+  Future<Garden> saveDraft(
     Garden value, {
+    bool isNew = false,
     String? expectedWorkspaceKey,
   }) async {
     saved = value;
     garden = value.copyWith(revision: value.revision + 1);
-    state = AsyncData(GardenSnapshot(gardens: [garden]));
+    state = AsyncData(
+      GardenSnapshot(
+        gardens: [garden],
+        workspaceKey: state.valueOrNull?.workspaceKey ?? 'local',
+      ),
+    );
+    return garden;
   }
 }
 
@@ -123,8 +131,11 @@ Future<void> pumpGarden(
   await tester.pumpAndSettle();
   await tester.tap(find.text(controller.garden.name));
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const ValueKey('garden-edit-layout')));
-  await tester.pumpAndSettle();
+}
+
+Future<void> openBedDetails(WidgetTester tester, String label) async {
+  await visibleTap(tester, find.byKey(const ValueKey('garden-scene-beds')));
+  await visibleTap(tester, find.widgetWithText(ListTile, label));
 }
 
 Future<void> visibleTap(WidgetTester tester, Finder finder) async {
@@ -135,123 +146,113 @@ Future<void> visibleTap(WidgetTester tester, Finder finder) async {
 
 void main() {
   testWidgets(
-    'stored UTC calendar date displays its day and explicit year without local timezone conversion',
+    'stored UTC calendar day is preserved in the inline planting panel',
     (tester) async {
       final garden = fixtureGarden();
-      final day = DateTime.utc(2018, 11, 4);
       final modified = garden.copyWith(
         seasons: [
           garden.seasons.last.copyWith(
             plantings: [
-              garden.seasons.last.plantings.first.copyWith(sowAt: day),
+              garden.seasons.last.plantings.first.copyWith(
+                sowAt: DateTime.utc(2018, 11, 4),
+              ),
             ],
           ),
         ],
       );
-      await pumpGarden(tester, GardenUiController(modified));
-      await visibleTap(tester, find.byTooltip('Uredi kulturo'));
-      expect(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('Setev: 4. nov. 2018'),
-        ),
-        findsOneWidget,
-      );
+      final controller = GardenUiController(modified);
+      await pumpGarden(tester, controller);
+      await openBedDetails(tester, 'Greda ob ograji');
+      await visibleTap(tester, find.byTooltip('Uredi kulturo').first);
+      expect(find.text('Setev: 4. nov. 2018'), findsOneWidget);
+      expect(controller.saved, isNull);
+      expect(find.byType(AlertDialog), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'new empty season and second crop remain draft until global save',
+    'empty season autosaves and quick crops preserve the previous history',
     (tester) async {
       final controller = GardenUiController(fixtureGarden());
       await pumpGarden(tester, controller);
-      expect(
-        find.byKey(ValueKey('garden-rotation-$plantingId')),
-        findsOneWidget,
-      );
-      await visibleTap(tester, find.byKey(const ValueKey('garden-new-season')));
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-season-year')),
-        '2027',
-      );
-      await tester.tap(find.byKey(const ValueKey('garden-season-save')));
-      await tester.pumpAndSettle();
       expect(controller.saved, isNull);
-      expect(
-        find.text('Ta greda v izbrani sezoni še nima kultur.'),
-        findsOneWidget,
-      );
+      await visibleTap(tester, find.byKey(const ValueKey('garden-new-season')));
+      final year = controller.garden.seasons
+          .map((s) => s.year)
+          .reduce((a, b) => a > b ? a : b);
+      expect(controller.garden.seasonForYear(year)!.plantings, isEmpty);
+      await openBedDetails(tester, 'Greda ob ograji');
       await visibleTap(
         tester,
         find.byKey(const ValueKey('garden-add-planting-$bedId')),
       );
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-crop')),
-        'Fižol',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-family')),
-        'Fabaceae',
-      );
-      await tester.tap(find.byKey(const ValueKey('garden-planting-save')));
-      await tester.pumpAndSettle();
       await visibleTap(
         tester,
-        find.byKey(const ValueKey('garden-add-planting-$bedId')),
+        find.byKey(const ValueKey('garden-palette-bean')),
       );
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-crop')),
-        'Solata',
+      await visibleTap(
+        tester,
+        find.byKey(const ValueKey('garden-plant-center')),
       );
-      await tester.tap(find.byKey(const ValueKey('garden-planting-save')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('garden-save')));
-      await tester.pumpAndSettle();
+      await visibleTap(
+        tester,
+        find.byKey(const ValueKey('garden-palette-lettuce')),
+      );
+      await visibleTap(
+        tester,
+        find.byKey(const ValueKey('garden-plant-center')),
+      );
       expect(
-        controller.saved!.seasonForYear(2027)!.plantings.map((p) => p.crop),
+        controller.garden.seasonForYear(year)!.plantings.map((p) => p.crop),
         ['Fižol', 'Solata'],
       );
       expect(
-        controller.saved!.seasonForYear(2025)!.plantings.single.status,
+        controller.garden.seasonForYear(2025)!.plantings.single.status,
         GardenPlantingStatus.actual,
       );
-      expect(controller.saved!.areas.first.id, bedId);
+      expect(controller.garden.areas.first.id, bedId);
+      expect(find.byType(GardenEditor), findsOneWidget);
+      expect(find.byKey(const ValueKey('garden-save')), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
+
   testWidgets(
-    'copy is explicit and produces new planned entries without dates',
+    'copy remains explicit and autosaves new planned entries without dates',
     (tester) async {
       final controller = GardenUiController(fixtureGarden());
       await pumpGarden(tester, controller);
       await visibleTap(tester, find.byKey(const ValueKey('garden-new-season')));
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-season-year')),
-        '2027',
+      final year = controller.garden.seasons
+          .map((s) => s.year)
+          .reduce((a, b) => a > b ? a : b);
+      expect(controller.garden.seasonForYear(year)!.plantings, isEmpty);
+      await visibleTap(tester, find.byIcon(Icons.history));
+      await visibleTap(
+        tester,
+        find.descendant(
+          of: find.widgetWithText(ListTile, '2025'),
+          matching: find.byIcon(Icons.copy_outlined),
+        ),
       );
-      await tester.tap(find.byKey(const ValueKey('garden-season-copy')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('2025').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('garden-season-save')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('garden-save')));
-      await tester.pumpAndSettle();
-      final copy = controller.saved!.seasonForYear(2027)!.plantings.single;
+      final copy = controller.garden.seasonForYear(year)!.plantings.single;
       expect(copy.id, isNot(oldPlantingId));
       expect(copy.areaId, bedId);
       expect(copy.status, GardenPlantingStatus.planned);
       expect(copy.plantAt, isNull);
       expect(
-        controller.saved!.seasonForYear(2025)!.plantings.single.plantAt,
+        controller.garden.seasonForYear(2025)!.plantings.single.plantAt,
         DateTime(2025, 5, 15),
       );
+      expect(tester.takeException(), isNull);
     },
   );
+
   for (final width in [320.0, 390.0, 1280.0]) {
     for (final brightness in [Brightness.light, Brightness.dark]) {
       testWidgets(
-        'season plan, selected crops and planting keyboard fit $width $brightness',
+        'inline season history and planting keyboard fit $width $brightness',
         (tester) async {
           final controller = GardenUiController(fixtureGarden());
           await pumpGarden(
@@ -260,43 +261,34 @@ void main() {
             width: width,
             brightness: brightness,
           );
-          expect(find.byType(GardenEditor), findsOneWidget);
+          await openBedDetails(tester, 'Greda ob ograji');
           expect(
-            find.textContaining(
-              'Ista zapisana družina Razhudnikovke (Solanaceae)',
-            ),
+            find.byKey(const ValueKey('garden-rotation-$plantingId')),
             findsOneWidget,
           );
-          expect(tester.takeException(), isNull);
-          await visibleTap(
-            tester,
-            find.byKey(const ValueKey('garden-add-planting-$bedId')),
+          await visibleTap(tester, find.byTooltip('Uredi kulturo').first);
+          final crop = find.descendant(
+            of: find.byKey(const ValueKey('garden-crop-$plantingId')),
+            matching: find.byType(TextFormField),
           );
-          await tester.enterText(
-            find.byKey(const ValueKey('garden-crop')),
+          await tester.enterText(crop, 'Prava kultura');
+          tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+          addTearDown(tester.view.resetViewInsets);
+          await tester.pump(const Duration(milliseconds: 351));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(
+            controller.garden.seasonForYear(2026)!.plantings.first.crop,
             'Prava kultura',
           );
-          tester.view.viewInsets = const FakeViewPadding(bottom: 280);
-          await tester.pumpAndSettle();
-          addTearDown(tester.view.resetViewInsets);
-          expect(tester.takeException(), isNull);
-          await tester.ensureVisible(
-            find.byKey(const ValueKey('garden-planting-notes')),
-          );
-          await tester.enterText(
-            find.byKey(const ValueKey('garden-planting-notes')),
-            'Moji zapiski',
-          );
-          await tester.tap(find.byKey(const ValueKey('garden-planting-save')));
-          tester.view.resetViewInsets();
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
+          expect(find.byType(GardenPlayground), findsOneWidget);
         },
       );
     }
   }
+
   testWidgets(
-    'unknown family has no safety claim; actual-only rotation and history are visible',
+    'unknown family makes no safety claim and actual history remains visible',
     (tester) async {
       final g = fixtureGarden();
       final edited = g.copyWith(
@@ -311,8 +303,13 @@ void main() {
           ),
         ],
       );
-      await pumpGarden(tester, GardenUiController(edited));
-      expect(find.byKey(ValueKey('garden-rotation-$plantingId')), findsNothing);
+      final controller = GardenUiController(edited);
+      await pumpGarden(tester, controller);
+      await openBedDetails(tester, 'Greda ob ograji');
+      expect(
+        find.byKey(const ValueKey('garden-rotation-$plantingId')),
+        findsNothing,
+      );
       expect(
         find.textContaining('Neznana družina ali manjkajoča zgodovina'),
         findsOneWidget,
@@ -321,8 +318,8 @@ void main() {
         tester,
         find.byKey(const ValueKey('garden-history-$bedId-2025')),
       );
-      expect(find.text('Paradižnik'), findsNWidgets(2));
       expect(find.textContaining('Dejanska zasaditev'), findsOneWidget);
+      expect(controller.saved, isNull);
       expect(tester.takeException(), isNull);
     },
   );

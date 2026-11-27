@@ -72,13 +72,10 @@ String _signedReview(
 final _invite = VerifiedCryptoInvitation(
   {
     'invitation': {'id': 'invite', 'scopeId': 'scope', 'role': 'viewer'},
-    'creatorAuthorization': {
-      'commandBase64':
-          'eyJhY2NvdW50SWQiOiIzMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJvcGVyYXRpb24iOiJjcnlwdG8yLmludml0YXRpb25zLmNyZWF0ZSIsInBheWxvYWQiOnsiZXhwaXJlc0F0Ijo0MDcwOTA4ODAwLCJpbnZpdGF0aW9uSWQiOiJpbnZpdGUiLCJyZWNpcGllbnQiOnsia2luZCI6InVzZXJuYW1lIiwidmFsdWUiOiJyZWNpcGllbnQifSwicm9sZSI6InZpZXdlciIsInNjb3BlSWQiOiJzY29wZSJ9LCJ2ZXJzaW9uIjoyfQ==',
-    },
+    'creatorAuthorization': {'commandBase64': _signedReview('member')},
     'proposedMember': {
       'accountId': 'recipient',
-      'role': 'viewer',
+      'role': 'member',
       'financeRole': 'none',
       'manageKeys': false,
     },
@@ -243,7 +240,7 @@ void main() {
         {
           ..._invite.response,
           'creatorAuthorization': {
-            'commandBase64': _signedReview('viewer', preauthorized: true),
+            'commandBase64': _signedReview('member', preauthorized: true),
           },
         },
         _VerifiedDirectory(),
@@ -270,7 +267,7 @@ void main() {
         find.textContaining('Access has not been verified'),
         findsOneWidget,
       );
-      expect(find.textContaining('owner still needs'), findsNothing);
+      expect(find.textContaining('sender can finish'), findsNothing);
       expect(
         find.byKey(const ValueKey('crypto-invitation-confirm')),
         findsNothing,
@@ -289,7 +286,7 @@ void main() {
       {
         ..._invite.response,
         'creatorAuthorization': {
-          'commandBase64': _signedReview('viewer', preauthorized: true),
+          'commandBase64': _signedReview('member', preauthorized: true),
         },
       },
       _VerifiedDirectory(),
@@ -322,7 +319,7 @@ void main() {
         {
           ..._invite.response,
           'creatorAuthorization': {
-            'commandBase64': _signedReview('viewer', preauthorized: true),
+            'commandBase64': _signedReview('member', preauthorized: true),
           },
         },
         _VerifiedDirectory(),
@@ -337,7 +334,7 @@ void main() {
         find.byKey(const ValueKey('crypto-invitation-confirm')),
         findsNothing,
       );
-      expect(find.textContaining('owner still needs'), findsNothing);
+      expect(find.textContaining('sender can finish'), findsNothing);
       expect(
         find.textContaining('Access has not been verified'),
         findsOneWidget,
@@ -367,7 +364,7 @@ void main() {
       expect(invites.resumes, 1);
       expect(invites.grants, 0);
       expect(find.byType(CryptoInvitationPage), findsOneWidget);
-      expect(find.textContaining('owner still needs'), findsOneWidget);
+      expect(find.textContaining('sender can finish'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -507,6 +504,7 @@ void main() {
         invites.inspectedInvitation = VerifiedCryptoInvitation(
           {
             ..._invite.response,
+            'creatorAuthorization': {'commandBase64': _signedReview('viewer')},
             'inviterAccountId': sharingSession().accountId,
             'inviterName': 'Current sender',
             'inviterUsername': 'current.sender',
@@ -573,13 +571,15 @@ void main() {
         final label = locale == 'sl'
             ? 'Strinjam se in sprejmi povabilo'
             : 'Agree and accept invitation';
-        expect(find.text(label), findsOneWidget);
-        await tester.ensureVisible(find.text(label));
-        await tester.tap(find.text(label));
-        await tester.pumpAndSettle();
-        expect(invites.accepts, 1);
-        expect(invites.grants, 0);
         expect(find.text(label), findsNothing);
+        expect(
+          find.textContaining(
+            locale == 'sl' ? 'Za članstvo' : 'Ask for a new invitation',
+          ),
+          findsOneWidget,
+        );
+        expect(invites.accepts, 0);
+        expect(invites.grants, 0);
         expect(tester.takeException(), isNull);
       },
     );
@@ -630,7 +630,7 @@ void main() {
           projectFinanceIncluded: true,
         ),
       );
-      expect(find.text('Access: Can view'), findsOneWidget);
+      expect(find.text('Access: Member'), findsOneWidget);
       expect(find.text('No access to finances'), findsNothing);
       expect(find.text('Owner'), findsNothing);
       expect(
@@ -668,7 +668,7 @@ void main() {
         ),
       );
       expect(
-        find.textContaining('owner still needs to approve'),
+        find.textContaining('sender can finish granting access'),
         findsOneWidget,
       );
       expect(find.text('Agree and accept invitation'), findsNothing);
@@ -681,7 +681,7 @@ void main() {
       expect(invites.accepts, 0);
       expect(invites.resumes, 2);
       expect(
-        find.textContaining('owner still needs to approve'),
+        find.textContaining('sender can finish granting access'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
@@ -767,7 +767,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('crypto-invitation-confirm')));
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('owner still needs to approve'),
+        find.textContaining('sender can finish granting access'),
         findsOneWidget,
       );
       expect(find.text('Agree and accept invitation'), findsNothing);
@@ -833,6 +833,10 @@ void main() {
     testWidgets('recipient deliberately joins without card or code $locale', (
       tester,
     ) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final account = _Account(), invites = _Invites(_Account());
       await _pump(tester, account, invites, locale: locale);
       expect(invites.trusts, 1);
@@ -849,12 +853,15 @@ void main() {
       expect(
         find.textContaining(
           locale == 'sl'
-              ? 'Lastnik mora še odobriti'
-              : 'owner still needs to approve',
+              ? 'Pošiljatelj lahko dokonča'
+              : 'sender can finish granting access',
         ),
         findsOneWidget,
       );
       invites.resumed = 'scope';
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('crypto-invitation-retry')),
+      );
       await tester.tap(find.byKey(const ValueKey('crypto-invitation-retry')));
       await tester.pumpAndSettle();
       expect(find.byType(CryptoInvitationPage), findsNothing);

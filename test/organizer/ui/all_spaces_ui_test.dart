@@ -18,6 +18,7 @@ import 'organizer_ui_test.dart'
     show pumpOrganizer, MemoryOrganizerStorage, mobileTab;
 import 'personal_workspace_ui_test.dart' show WorkspaceController;
 import 'sharing_ui_fixture.dart';
+import 'local_spaces_navigation_test.dart' show LocalSpaceUiController;
 
 final now = DateTime(2026, 10, 9, 12);
 const secondScope = SharedScope(
@@ -542,6 +543,9 @@ void main() {
   ) async {
     final shared = AllSpacesController();
     await pumpAll(tester, shared: shared, area: AllSpacesArea.finances);
+    // This scenario verifies the complete-list source opener and posted totals.
+    await tester.tap(find.byKey(const ValueKey('all-finance-list-view')));
+    await tester.pumpAndSettle();
     expect(find.text('Odhodek: 57.99 EUR'), findsOneWidget);
     expect(find.text('Odhodek: 0.00 USD'), findsNothing);
     expect(find.textContaining('Nekateri prostori'), findsOneWidget);
@@ -778,6 +782,9 @@ void main() {
       await pumpOrganizer(
         tester,
         store,
+        localSpacesController: LocalSpaceUiController(LocalSpaceKind.personal),
+        // This selection test has no incoming native link source.
+        repaintBoundaryKey: GlobalKey(),
         collaborationController: AllSpacesController(
           initial: CollaborationState(),
         ),

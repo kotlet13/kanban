@@ -105,30 +105,8 @@ Future<bool> showScopeInvitation(
               : l.spaceFlowRecipientInvalid;
         },
       ),
-      SharingField(
-        id: 'role',
-        label: l.sharingRole,
-        initialValue: 'member',
-        advanced: true,
-        options: {
-          'member': scope.accessPolicyVersion == 3
-              ? sharingInvitationRoleLabel(
-                  l,
-                  'member',
-                  recordPolicyVersion: scope.recordPolicyVersion,
-                )
-              : l.sharingMember,
-          'viewer': scope.accessPolicyVersion == 3
-              ? sharingInvitationRoleLabel(
-                  l,
-                  'viewer',
-                  recordPolicyVersion: scope.recordPolicyVersion,
-                )
-              : l.sharingViewer,
-        },
-      ),
     ],
-    detailsBuilder: (values) => Column(
+    detailsBuilder: (_) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
@@ -145,7 +123,7 @@ Future<bool> showScopeInvitation(
           Text(
             sharingPermissionDescription(
               l,
-              values['role'] ?? 'member',
+              'member',
               recordPolicyVersion: scope.recordPolicyVersion,
             ),
           ),
@@ -170,8 +148,7 @@ Future<bool> showScopeInvitation(
       }
       final entered = values['recipient']!.trim();
       final recipient = entered.toLowerCase();
-      final key =
-          '${recipient.toLowerCase()}:${selectedRecipient?.accountId ?? 'exact'}:${values['role']}';
+      final key = '$recipient:${selectedRecipient?.accountId ?? 'exact'}';
       if (key != submittedKey) {
         submittedKey = key;
         requestId = newSharedId();
@@ -184,7 +161,6 @@ Future<bool> showScopeInvitation(
             selectedRecipient?.username.toLowerCase() == recipient
             ? selectedRecipient?.accountId
             : null,
-        role: SharedRole.values.byName(values['role']!),
         accessScope: scope.accessPolicyVersion == 3
             ? scope.kind == SharedScopeKind.project
                   ? 'project'

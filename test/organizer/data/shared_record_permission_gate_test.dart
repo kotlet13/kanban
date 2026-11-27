@@ -98,11 +98,11 @@ void main() {
   );
 
   test(
-    'viewer assigned by accepted predecessor can edit task but cannot delete or reassign',
+    'member assigned by accepted predecessor can edit task but cannot delete or reassign',
     () async {
       final original = task(assignees: [actor]);
       await accepted('task', original.id, payload(original.toJson()), other);
-      await role('viewer');
+      await role('member');
       final calls = server.calls.length;
       await repository.updateTask(scope, original.copyWith(notes: 'Own draft'));
       expect(
@@ -157,7 +157,7 @@ void main() {
   );
 
   test(
-    'every reader checkbox command preserves all other shopping fields and cannot rename',
+    'a member checkbox command preserves all other shopping fields and cannot rename',
     () async {
       final list = LocalShoppingList(
         id: newSharedId(),
@@ -178,7 +178,7 @@ void main() {
       );
       await accepted('shoppingList', list.id, payload(list.toJson()), other);
       await accepted('shoppingItem', item.id, payload(item.toJson()), other);
-      await role('viewer');
+      await role('member');
       await repository.setShoppingItemChecked(scope, item.id, true);
       final changed = repository.state.dataForScope(scope).shoppingItems.single;
       expect(changed.isChecked, true);

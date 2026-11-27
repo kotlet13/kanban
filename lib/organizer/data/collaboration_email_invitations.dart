@@ -249,6 +249,9 @@ extension CollaborationEmailInvitations on CollaborationRepository {
       token: invitationToken,
       allowLocalHttp: allowLocalHttp,
     );
+    if (preview.role != SharedRole.member) {
+      throw const CollaborationException('invitation_invalid');
+    }
     final pending = await invitationStore.read();
     if (pending?.token != invitationToken || pending?.serverId == null) {
       throw const CollaborationException('invitation_identity_mismatch');
@@ -280,6 +283,9 @@ extension CollaborationEmailInvitations on CollaborationRepository {
     String? accessScope,
     String? requestId,
   }) async {
+    if (role != SharedRole.member) {
+      throw const CollaborationException('validation_error');
+    }
     final session = _requireSession(), epoch = _epoch;
     await _negotiate(session, epoch);
     if (await _cryptoInvitationScope(scopeId)) {
@@ -419,6 +425,9 @@ extension CollaborationEmailInvitations on CollaborationRepository {
     String? accessScope,
     String? requestId,
   }) async {
+    if (role != SharedRole.member) {
+      throw const CollaborationException('validation_error');
+    }
     final value = recipient.trim().toLowerCase();
     if (value.contains('@')) {
       return createEmailInvitation(
@@ -503,6 +512,13 @@ extension CollaborationEmailInvitations on CollaborationRepository {
     }
     if (!_invitationResendSupported) {
       throw const CollaborationException('invitation_resend_unavailable');
+    }
+    final original = (await invitations(
+      scopeId,
+    )).where((invitation) => invitation.id == invitationId).firstOrNull;
+    _checkEpoch(epoch);
+    if (original?.role != SharedRole.member) {
+      throw const CollaborationException('invitation_invalid');
     }
     final reply = await _callSession(session, epoch, 'invitations3.resend', {
       'scopeId': scopeId,
@@ -630,6 +646,35 @@ extension CollaborationEmailInvitations on CollaborationRepository {
     }
     Map<String, dynamic> reply;
     try {
+      // A lost acceptance response can remove the invitation from pending.
+      // Its original token still permits an account-bound preview.
+      if (token != null) {
+        final preview = await _callSession(
+          session,
+          epoch,
+          'invitations$version.preview',
+          {'token': token},
+        );
+        if (_emailInvitationPreview(preview).role != SharedRole.member) {
+          throw const CollaborationApiException('invitation_invalid');
+        }
+      } else {
+        final pending = await _callSession(
+          session,
+          epoch,
+          'invitations$version.pending',
+          const {},
+        );
+        for (final entry in pending['invitations'] as List) {
+          final preview = _emailInvitationPreview(
+            entry as Map<String, dynamic>,
+          );
+          if (preview.invitationId == invitationId &&
+              preview.role != SharedRole.member) {
+            throw const CollaborationApiException('invitation_invalid');
+          }
+        }
+      }
       reply = await _callSession(
         session,
         epoch,

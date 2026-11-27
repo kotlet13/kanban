@@ -174,10 +174,14 @@ class ReminderPlan {
     required this.target,
     required this.reason,
     this.isSnoozed = false,
+    this.deadlineOffsetMinutes,
   });
 
   /// Ephemeral device override, distinct from a task's default future deadline.
   final bool isSnoozed;
+
+  /// Presentation metadata only; excluded from routing and persisted identity.
+  final int? deadlineOffsetMinutes;
   final String stableKey, reason;
   final DateTime scheduledAt;
   final NotificationTarget target;

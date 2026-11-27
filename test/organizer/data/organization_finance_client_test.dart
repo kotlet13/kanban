@@ -369,7 +369,7 @@ void main() {
   }
 
   test(
-    'task-cost policy regression core viewer own cost succeeds foreign cost rolls back',
+    'task-cost policy regression member own cost succeeds foreign cost rolls back',
     () async {
       final f = await setup();
       final scope = f.transport.project, p = f.repo.state.session!.partition;
@@ -444,11 +444,11 @@ void main() {
         [p, scope],
       );
       await f.db.execute(
-        'UPDATE scopes SET data=? WHERE partition=? AND id=?',
+        'UPDATE scopes SET data=?,finance_complete=1 WHERE partition=? AND id=?',
         [
           jsonEncode({
             ...jsonDecode(scopes.single['data'] as String) as Map,
-            'role': 'viewer',
+            'role': 'member',
             'recordPolicyVersion': 1,
           }),
           p,

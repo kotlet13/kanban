@@ -15,6 +15,7 @@ import 'sharing_ui_fixture.dart';
 
 class FakeBackupController extends PortableBackupController {
   bool rejectPrepared = false, wrongPassword = false, canResume = true;
+  Object? exportError;
   bool financialReview = false;
   int exports = 0, restores = 0, resumes = 0;
   int? restoreRevision;
@@ -35,6 +36,7 @@ class FakeBackupController extends PortableBackupController {
   @override
   Future<Uint8List> exportEncryptedBackup(String password) async {
     exports++;
+    if (exportError case final Object error) throw error;
     return Uint8List.fromList([1, 2, 3]);
   }
 
@@ -274,6 +276,38 @@ void main() {
     expect(backup.restores, 0);
     expect(find.textContaining('Geslo ni pravilno'), findsOneWidget);
   });
+  for (final (cause, error) in [
+    ('draft format', const FormatException('crypto_private_drafts_id')),
+    ('document format', const CollaborationException('backup_unsupported')),
+    ('self verification', null),
+  ]) {
+    testWidgets(
+      'preparing a new backup reports $cause without blaming the password',
+      (tester) async {
+        final backup = FakeBackupController()
+          ..exportError = error
+          ..wrongPassword = error == null;
+        final io = FakeBackupIo();
+        await pumpBackup(
+          tester,
+          backup,
+          io,
+          const BackupWizard(restore: false),
+        );
+        await password(tester);
+        await click(tester, 'Pripravi šifrirano kopijo');
+        expect(
+          find.text(
+            'Iz podatkov na tej napravi ni bilo mogoče pripraviti šifrirane kopije.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Geslo ni pravilno'), findsNothing);
+        expect(find.textContaining('crypto_private_drafts_id'), findsNothing);
+        expect(io.saves, 0);
+      },
+    );
+  }
   testWidgets(
     'recovery stays explicit; wrong identity can review but cannot resume',
     (tester) async {

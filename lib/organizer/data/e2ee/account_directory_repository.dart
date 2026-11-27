@@ -308,10 +308,12 @@ class AccountDirectoryRepository {
     Future<T> Function() body, {
     required Future<bool> Function() isValid,
     required void Function() onMutation,
+    String? singleScopeId,
   }) async {
     final snapshot = createAuthoritySnapshot(
       isValid: isValid,
       onMutation: onMutation,
+      singleScopeId: singleScopeId,
     );
     try {
       return await snapshot.run(body);
@@ -324,6 +326,7 @@ class AccountDirectoryRepository {
     required Future<bool> Function() isValid,
     required void Function() onMutation,
     void Function()? onFailure,
+    String? singleScopeId,
   }) {
     final reuseGeneration = authorityReuse?.generation;
     return CryptoDirectoryAuthoritySnapshot._(
@@ -333,6 +336,7 @@ class AccountDirectoryRepository {
         serverId: session.profile.serverId,
         accountId: accountId,
         deviceId: session.profile.deviceId,
+        singleScopeId: singleScopeId,
         isValid: () async =>
             reuseGeneration == authorityReuse?.generation && await isValid(),
         onMutation: onMutation,
@@ -404,9 +408,14 @@ class AccountDirectoryRepository {
 
   void _authorityMutation(String operation, Map<String, dynamic> params) {
     if (authorityReuse == null) return;
-    if (AccountWorkCoordinator.readOperations.contains(operation) &&
-        !params.containsKey('commandBase64'))
+    if ((AccountWorkCoordinator.readOperations.contains(operation) ||
+            const {
+              'crypto2.inbox.open',
+              'crypto2.inbox.group',
+            }.contains(operation)) &&
+        !params.containsKey('commandBase64')) {
       return;
+    }
     // These proven data/journal writes do not change membership, keys or
     // lifecycle. All other unknown/signed operations retire the whole shared
     // generation before I/O, including parent/child and future authority routes.
@@ -416,12 +425,20 @@ class AccountDirectoryRepository {
       'crypto2.account.scopeObserve',
       'crypto2.account.scopeObservation.put',
       'crypto2.inbox.sync',
+      // Read state, channel preferences and scheduling change notification
+      // state only. Keep dispatch/snapshot write barriers: retaining verified
+      // access does not make these operations coalescible or replayable reads.
+      'crypto2.inbox.read',
+      'crypto2.inbox.preferences.set',
+      'crypto2.reminders.put',
+      'crypto2.reminders.cancel',
       'crypto2.table.lease',
       'crypto2.table.acquire',
       'crypto2.table.renew',
       'crypto2.table.release',
-    }.contains(operation))
+    }.contains(operation)) {
       return;
+    }
     retireRetainedAuthority();
   }
 
@@ -453,6 +470,16 @@ class AccountDirectoryRepository {
       return result;
     } on CollaborationApiException catch (error) {
       if (const {
+        'device_revoked',
+        'auth_required',
+        'session_expired',
+        'invalid_credentials',
+        'server_identity_changed',
+      }.contains(error.code)) {
+        // Authentication belongs to the entire account/device session even if
+        // the request that discovered its loss happened to name one scope.
+        retireRetainedAuthority();
+      } else if (const {
         'permission_revoked',
         'access_revoked',
         'scope_deleted',
@@ -462,11 +489,6 @@ class AccountDirectoryRepository {
         'crypto_access_changed',
         'crypto_membership_changed',
         'crypto_recipient_key_changed',
-        'device_revoked',
-        'auth_required',
-        'session_expired',
-        'invalid_credentials',
-        'server_identity_changed',
       }.contains(error.code)) {
         retireRetainedAuthority(scopeId: params['scopeId'] as String?);
       }

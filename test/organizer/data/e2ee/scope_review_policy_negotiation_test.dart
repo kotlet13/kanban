@@ -6,6 +6,7 @@ import 'package:kanban/organizer/data/e2ee/account_crypto_v2_workflow.dart';
 import 'package:kanban/organizer/data/e2ee/account_directory_repository.dart';
 import 'package:kanban/organizer/data/e2ee/account_directory_v2.dart';
 import 'package:kanban/organizer/data/e2ee/crypto_codec.dart';
+import 'package:kanban/organizer/data/e2ee/crypto_sync_repository.dart';
 import 'package:kanban/organizer/data/e2ee/crypto_identity_store.dart';
 import 'package:kanban/organizer/data/e2ee/scope_crypto_codec.dart';
 import 'package:kanban/organizer/data/e2ee/scope_crypto_manager.dart';
@@ -77,11 +78,24 @@ class _Directory implements AccountDirectoryRepository {
   @override
   Future<VerifiedAccountDirectory> requireFresh() async => _VerifiedDirectory();
   final pulls = <Map<String, dynamic>>[];
+  String? readerCatalogHead;
   @override
   Future<Map<String, dynamic>> call(
     String operation, [
     Map<String, dynamic> params = const {},
   ]) async {
+    if (operation == 'crypto2.scopes.catalog' && readerCatalogHead != null) {
+      return {
+        'scopes': [
+          {
+            'id': _scope,
+            'headHash': readerCatalogHead,
+            'expectedAccessRevision': 2,
+          },
+        ],
+        'hasMore': false,
+      };
+    }
     expect(operation, 'crypto2.records.pull');
     pulls.add(Map<String, dynamic>.from(params));
     throw _stoppedAtPull;
@@ -110,6 +124,8 @@ class _Account implements AccountCryptoV2Workflow {
 }
 
 class _Head implements VerifiedScopeHead {
+  _Head({required this.reader});
+  final bool reader;
   @override
   String get scopeId => _scope;
   @override
@@ -127,6 +143,12 @@ class _Head implements VerifiedScopeHead {
       'financeRole': 'none',
       'deviceSnapshotHash': 'a' * 64,
     },
+    if (reader)
+      {
+        'accountId': '10000000-0000-4000-8000-000000000009',
+        'role': 'viewer',
+        'deviceSnapshotHash': 'a' * 64,
+      },
   ];
   @override
   Map<String, dynamic> member(String account) =>
@@ -143,7 +165,7 @@ class _Access implements SessionCryptoAccess {
   final _Account account;
   @override
   Future<VerifiedScopeHead> recoveryCandidateHead(String scopeId) async =>
-      _Head();
+      _Head(reader: account.directory.readerCatalogHead != null);
   @override
   Future<void> hydrateExistingCandidateKeys(String scopeId) async {}
   @override
@@ -172,6 +194,38 @@ void main() {
       directory: directory,
     );
   }
+
+  test(
+    'reader cleanup reviews the old signed child at the updated transport revision',
+    () async {
+      final f = await fixture({'serverId': _server});
+      f.directory.readerCatalogHead = 'b' * 64;
+      await expectLater(
+        f.manager.reviewRotation(_scope),
+        throwsA(same(_stoppedAtPull)),
+      );
+      expect(f.directory.pulls.single['accessRevision'], 2);
+    },
+  );
+
+  test(
+    'reader cleanup stops before pull when the current catalog identifies another head',
+    () async {
+      final f = await fixture({'serverId': _server});
+      f.directory.readerCatalogHead = 'd' * 64;
+      await expectLater(
+        f.manager.reviewRotation(_scope),
+        throwsA(
+          isA<CryptoAuthorityPending>().having(
+            (e) => e.reason,
+            'reason',
+            'scope_review_changed',
+          ),
+        ),
+      );
+      expect(f.directory.pulls, isEmpty);
+    },
+  );
 
   test(
     'actual scope review advertises negotiated policy v1 at raw pull',

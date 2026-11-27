@@ -1,4 +1,6 @@
 import '../account_work_coordinator.dart';
+import '../collaboration_transport.dart'
+    show isCollaborationAvailabilityFailure;
 import '../../domain/collaboration_models.dart' show CollaborationException;
 import 'crypto_record_policy.dart';
 import 'dart:async';
@@ -426,6 +428,7 @@ class CryptoVerifiedReadOperation {
     final operation = _operation ??= _AuthorityOperation(_owner);
     final snapshot = _snapshot ??= _owner.account.directory
         .createAuthoritySnapshot(
+          singleScopeId: _owner.singleScopeId,
           isValid: () async =>
               _active &&
               identical(_owner._operation, operation) &&
@@ -689,11 +692,15 @@ class SessionCryptoAccess {
   SessionCryptoAccess({
     required this.account,
     this.pendingCapability,
+    this.singleScopeId,
     Map<String, dynamic>? invitationAnchor,
   }) : _scopeAnchorProof = invitationAnchor;
 
   /// A recipient-scoped accepted invitation capability grants proof reads only.
   final Map<String, dynamic>? pendingCapability;
+
+  /// Narrows transport prefetch to the content request's known scope.
+  final String? singleScopeId;
 
   /// A verified inviter's signature binds an exact scoped history anchor. It
   /// grants no global identity pin and no authority to issue new key grants.
@@ -1831,6 +1838,7 @@ class SessionCryptoAccess {
     Future<T> run() => runZoned(
       () => account.directory.withAuthoritySnapshot(
         body,
+        singleScopeId: singleScopeId,
         isValid: () async =>
             identical(_operation, operation) &&
             await _operationPinsValid(operation),
@@ -2001,8 +2009,13 @@ class SessionCryptoAccess {
           () => _currentHead(scopeId, online: online),
         ),
       );
-    } catch (_) {
-      account.directory.retireRetainedAuthority(scopeId: scopeId);
+    } catch (error) {
+      // End the failed operation normally, but do not treat an outage as a
+      // membership change. Token/pin checks still reject independently retired
+      // evidence; a failed read never grants or admits new authority.
+      if (!isCollaborationAvailabilityFailure(error)) {
+        account.directory.retireRetainedAuthority(scopeId: scopeId);
+      }
       rethrow;
     }
   }
@@ -2765,7 +2778,11 @@ class SessionCryptoAccess {
       online: true,
     );
     if (descriptor['accessPolicyVersion'] != 3) return const [];
-    return parent.invitationPreauthorizations;
+    return [
+      for (final marker in parent.invitationPreauthorizations)
+        if (parent.member(marker['accountId'] as String)['role'] == 'member')
+          marker,
+    ];
   }
 
   Future<String> initialLifecycleHash(String scopeId) async {
@@ -5495,6 +5512,7 @@ class SessionCryptoAccess {
 
   Future<void> hydrateScopeKeys(String scopeId) async {
     final head = await currentHead(scopeId, online: true);
+    await _requireReadableMembership(head);
     await _hydrateHeadKeys(head);
   }
 
@@ -5509,6 +5527,7 @@ class SessionCryptoAccess {
     }
     Future<VerifiedScopeHead> readableHead() async {
       final head = await currentHead(scopeId, online: true);
+      await _requireReadableMembership(head);
       final member = head.member(account.directory.accountId);
       if (!head.active ||
           domain == 'finance' && member['financeRole'] == 'none') {
@@ -6323,7 +6342,8 @@ class SessionCryptoAccess {
     String domain,
     int epoch,
   ) async {
-    await currentHead(scopeId);
+    final current = await currentHead(scopeId);
+    await _requireReadableMembership(current);
     final sources = _heads.values
         .where((h) => h.scopeId == scopeId && h.epoch == epoch)
         .toList();
@@ -6373,8 +6393,48 @@ class SessionCryptoAccess {
   }) async {
     final child = head ?? await currentHead(scopeId);
     if (child.member(accountId)['role'] == 'owner') return true;
+    return _signedParentGrants(
+      child,
+      accountId,
+      parentScopeId: parentScopeId,
+      requireParentEvidence: requireParentEvidence,
+      leadership: false,
+    );
+  }
+
+  /// Version 2 organization projects could grant their parent's leaders access
+  /// independently of a direct project invitation. Both the relationship and
+  /// leadership must still agree with the current signed parent.
+  Future<bool> hasProjectLeadership(
+    VerifiedScopeHead child,
+    String accountId, {
+    String? parentScopeId,
+  }) => _signedParentGrants(
+    child,
+    accountId,
+    parentScopeId: parentScopeId,
+    leadership: true,
+  );
+
+  Future<void> _requireReadableMembership(VerifiedScopeHead head) async {
+    final accountId = account.directory.accountId;
+    if (head.member(accountId)['role'] == 'viewer' &&
+        !await hasProjectLeadership(head, accountId)) {
+      throw const CryptoAuthorityPending('scope_read_forbidden');
+    }
+  }
+
+  Future<bool> _signedParentGrants(
+    VerifiedScopeHead child,
+    String accountId, {
+    required bool leadership,
+    String? parentScopeId,
+    bool requireParentEvidence = false,
+  }) async {
+    final scopeId = child.scopeId;
     final descriptor = await verifiedScopeDescriptor(scopeId);
     if (descriptor['kind'] != 'project' ||
+        leadership && descriptor['accessPolicyVersion'] != 2 ||
         descriptor['parentScopeToken'] == null)
       return false;
     final cached = await account.store.database.rows(
@@ -6383,6 +6443,7 @@ class SessionCryptoAccess {
     );
     final candidates = <String>{
       if (parentScopeId != null) parentScopeId,
+      if (leadership) ..._heads.values.map((head) => head.scopeId),
       for (final row in cached) row['id'] as String,
     };
     for (final candidate in candidates) {
@@ -6424,12 +6485,26 @@ class SessionCryptoAccess {
         }
         rethrow;
       }
-      if (!const {2, 3}.contains(parentDescriptor['accessPolicyVersion']) ||
-          !parent.members.any(
-            (member) =>
-                member['accountId'] == accountId && member['role'] == 'owner',
-          ))
+      final parentRole = parent.members
+          .where((member) => member['accountId'] == accountId)
+          .firstOrNull?['role'];
+      if (leadership) {
+        final leaders = parentDescriptor['leaderAccountIds'];
+        if (parentDescriptor['kind'] != 'organization' ||
+            parentDescriptor['accessPolicyVersion'] != 2 ||
+            !(parentRole == 'owner' ||
+                parentRole == 'member' &&
+                    leaders is List &&
+                    leaders.contains(accountId))) {
+          return false;
+        }
+      } else if (!const {
+            2,
+            3,
+          }.contains(parentDescriptor['accessPolicyVersion']) ||
+          parentRole != 'owner') {
         return false;
+      }
       final token = await cryptoSha256(
         utf8.encode(
           'JivieScopeAccessBasis/v2\n${account.directory.session.profile.serverId}:$scopeId:$candidate',
@@ -6451,6 +6526,7 @@ class SessionCryptoAccess {
       getScopeKey(record['scopeId'], record['domain'], record['epoch']);
   Future<CryptoReadContext> readContext(String scopeId, String domain) async {
     final head = await currentHead(scopeId, online: true);
+    await _requireReadableMembership(head);
     final member = head.member(account.directory.accountId);
     if (domain == 'finance' && member['financeRole'] == 'none') {
       throw const CryptoAuthorityPending('scope_read_forbidden');
@@ -6474,11 +6550,22 @@ class SessionCryptoAccess {
         throw const CryptoAuthorityPending('crypto_frozen_source_read_only');
       }
       final head = await currentHead(scopeId, online: online);
+      await _requireReadableMembership(head);
       final member = head.member(account.directory.accountId);
       if ((member['role'] == 'viewer' &&
               !(allowRecordPolicy && domain == 'content')) ||
           domain == 'finance' && member['financeRole'] != 'write') {
         throw const CryptoAuthorityPending('scope_write_forbidden');
+      }
+      for (final participant in head.members.where(
+        (m) => m['role'] == 'viewer',
+      )) {
+        if (!await hasProjectLeadership(
+          head,
+          participant['accountId'] as String,
+        )) {
+          throw const CryptoAuthorityPending('scope_rotation_required');
+        }
       }
       final local = await account.directory.cachedVerifiedDirectory();
       if (!account.directory.isCurrent()) {
@@ -6561,8 +6648,13 @@ class SessionCryptoAccess {
       return await withVerifiedOperation(
         () => _currentMemberDirectory(scopeId, scopeHeadHash, accountId),
       );
-    } catch (_) {
-      account.directory.retireRetainedAuthority(scopeId: scopeId);
+    } catch (error) {
+      // End the failed operation normally, but do not treat an outage as a
+      // membership change. Token/pin checks still reject independently retired
+      // evidence; a failed read never grants or admits new authority.
+      if (!isCollaborationAvailabilityFailure(error)) {
+        account.directory.retireRetainedAuthority(scopeId: scopeId);
+      }
       rethrow;
     }
   }

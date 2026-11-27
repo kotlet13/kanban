@@ -26,12 +26,16 @@ class _GardenController extends GardenController {
   @override
   Future<GardenSnapshot> build() async => GardenSnapshot(gardens: [garden]);
   @override
-  Future<void> updateGarden(
+  Future<Garden> saveDraft(
     Garden draft, {
+    bool isNew = false,
     String? expectedWorkspaceKey,
   }) async {
     submitted = draft;
     if (error != null) throw error!;
+    final saved = draft.copyWith(revision: draft.revision + 1);
+    state = AsyncData(GardenSnapshot(gardens: [saved]));
+    return saved;
   }
 }
 
@@ -87,11 +91,18 @@ void main() {
     final garden = _GardenController(fixture());
     final shared = _SharedController();
     await _host(tester, garden, shared);
-    await tester.tap(find.byKey(const ValueKey('garden-save')));
+    expect(garden.submitted, isNull, reason: 'Opening alone does not write');
+    await tester.tap(find.byKey(const ValueKey('garden-details')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Original draft'),
+      'Edited locally',
+    );
+    await tester.pump(const Duration(milliseconds: 351));
     await tester.pumpAndSettle();
     expect(shared.policyCalls, 0);
-    expect(garden.submitted?.notes, 'Original draft');
-    expect(find.byType(GardenEditor), findsNothing);
+    expect(garden.submitted?.notes, 'Edited locally');
+    expect(find.byType(GardenEditor), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -104,10 +115,12 @@ void main() {
       );
       final shared = _SharedController();
       await _host(tester, garden, shared);
+      await tester.tap(find.byKey(const ValueKey('garden-details')));
+      await tester.pumpAndSettle();
       final note = find.widgetWithText(TextFormField, 'Original draft');
       await tester.ensureVisible(note);
       await tester.enterText(note, 'Original draft plus unsaved beds');
-      await tester.tap(find.byKey(const ValueKey('garden-save')));
+      await tester.pump(const Duration(milliseconds: 351));
       await tester.pumpAndSettle();
       expect(find.byType(GardenEditor), findsOneWidget);
       expect(find.text('Original draft plus unsaved beds'), findsOneWidget);

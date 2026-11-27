@@ -1,3 +1,4 @@
+import '../../diagnostics/notification_open_timing.dart';
 import '../../data/collaboration_repository.dart'
     show CollaborationNotificationRouting;
 import '../../state/shared_record_access.dart';
@@ -43,9 +44,37 @@ Future<bool> showNotificationTarget(
   Widget Function(Widget)? wrap,
   bool Function()? isCurrent,
   NotificationOpenResult? validatedResult,
+}) => NotificationOpenTiming.open(
+  () => _showNotificationTarget(
+    context,
+    ref,
+    target,
+    onAccount: onAccount,
+    onMembers: onMembers,
+    wrap: wrap,
+    isCurrent: isCurrent,
+    validatedResult: validatedResult,
+  ),
+  syncActive:
+      NotificationOpenTiming.enabled &&
+      (ref.read(collaborationProvider).valueOrNull?.isSyncing ?? false),
+);
+
+Future<bool> _showNotificationTarget(
+  BuildContext context,
+  WidgetRef ref,
+  NotificationTarget target, {
+  VoidCallback? onAccount,
+  ValueChanged<String>? onMembers,
+  Widget Function(Widget)? wrap,
+  bool Function()? isCurrent,
+  NotificationOpenResult? validatedResult,
 }) async {
   if (isCurrent?.call() == false) return false;
-  if (!await activateLocalNotificationTarget(context, ref, target) ||
+  if (!await NotificationOpenTiming.measure(
+        NotificationTimingStage.activateWorkspace,
+        () => activateLocalNotificationTarget(context, ref, target),
+      ) ||
       !context.mounted ||
       isCurrent?.call() == false) {
     return false;
@@ -54,9 +83,12 @@ Future<bool> showNotificationTarget(
   try {
     final result =
         validatedResult ??
-        await ref
-            .read(collaborationProvider.notifier)
-            .openNotificationTarget(target);
+        await NotificationOpenTiming.measure<NotificationOpenResult>(
+          NotificationTimingStage.resolveTarget,
+          () => ref
+              .read(collaborationProvider.notifier)
+              .openNotificationTarget(target),
+        );
     if (!context.mounted || isCurrent?.call() == false) return false;
     final current = ref.read(collaborationProvider).valueOrNull;
     if (!target.isPersonal &&
@@ -210,6 +242,7 @@ Future<bool> showNotificationTarget(
     if (await _openFinanceConfirmation(context, ref, target)) return true;
     if (!context.mounted) return false;
     final guard = target.isPersonal ? null : SharingSessionGuard(context, ref);
+    final timing = NotificationOpenTiming.current;
     await showDialog<void>(
       context: context,
       builder: (context) {
@@ -227,6 +260,7 @@ Future<bool> showNotificationTarget(
             width: 760,
             child: SingleChildScrollView(
               child: NotificationTargetContent(
+                timing: timing,
                 target: target,
                 offline: result.status == NotificationOpenStatus.offline,
                 onMembers: onMembers,
@@ -245,8 +279,13 @@ Future<bool> showNotificationTarget(
             : SharingSessionBoundary(
                 guard: guard,
                 visibleWhen: (state) =>
+                    state.localAccessAllowed &&
                     state.scopes.any(
-                      (scope) => scope.id == target.scopeId && !scope.revoked,
+                      (scope) =>
+                          scope.id == target.scopeId &&
+                          scope.canRead &&
+                          !scope.deleted &&
+                          !scope.archived,
                     ) &&
                     (!target.records.any(
                           (r) => SharedFinanceRecordType.values.any(
@@ -304,8 +343,9 @@ class _ShoppingNotificationPageState
         : state?.session != null &&
               target.matches(state!.session!) &&
               scope != null &&
-              !scope.revoked &&
-              !scope.blocked &&
+              scope.canRead &&
+              !scope.deleted &&
+              !scope.archived &&
               state.localAccessAllowed;
     if (!permitted) {
       return Scaffold(
@@ -416,7 +456,9 @@ class NotificationTargetContent extends ConsumerWidget {
     required this.target,
     this.offline = false,
     this.onMembers,
+    this.timing,
   });
+  final NotificationOpenTiming? timing;
   final NotificationTarget target;
   final bool offline;
   final ValueChanged<String>? onMembers;
@@ -432,8 +474,9 @@ class NotificationTargetContent extends ConsumerWidget {
         (state?.session == null ||
             !target.matches(state!.session!) ||
             scope == null ||
-            scope.revoked ||
+            !scope.canRead ||
             scope.deleted ||
+            scope.archived ||
             !state.localAccessAllowed)) {
       return Text(l.sharingAccessRevoked);
     }
@@ -456,6 +499,21 @@ class NotificationTargetContent extends ConsumerWidget {
     final snapshot = personalPresentation
         ? personal
         : sharedPresentationSnapshot(data!);
+    if (timing != null &&
+        target.records.length == 1 &&
+        target.records.single.type == 'task' &&
+        snapshot.tasks.any(
+          (task) => task.id == localId(target.records.single),
+        )) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          timing!.taskFrame(
+            syncActive:
+                ref.read(collaborationProvider).valueOrNull?.isSyncing ?? false,
+          );
+        }
+      });
+    }
     final sharedActions = personalPresentation
         ? null
         : CollaborationActions(context, ref, scope!, data!);

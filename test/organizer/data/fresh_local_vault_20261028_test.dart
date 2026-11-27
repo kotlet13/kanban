@@ -105,6 +105,103 @@ void main() {
   );
 
   test(
+    'cold start after encrypted schema 11 upgrade keeps data and a retained iOS file',
+    () async {
+      final iosTemp = await Directory.systemTemp.createTemp('jivie-ios-tmp-');
+      addTearDown(() => iosTemp.delete(recursive: true));
+      final pickerRoots = [LegacyPickerCacheRoot(iosTemp, 'iosTemporary')];
+      final vault = service(pickerRoots: pickerRoots);
+      await vault.initializeFreshInstallation();
+      final original = await vault.openDatabase();
+      try {
+        await original.execute('DROP TABLE crypto_outbox_reconciliations');
+        await original.execute(
+          '''CREATE TABLE crypto_outbox_reconciliations (
+          partition TEXT NOT NULL, old_request_id TEXT NOT NULL, new_request_id TEXT NOT NULL,
+          reason TEXT NOT NULL CHECK(reason='definitive_rejection'),
+          PRIMARY KEY(partition,old_request_id), UNIQUE(partition,new_request_id))''',
+        );
+        await original.execute(
+          "INSERT INTO local_meta VALUES('cold_boot_marker','before upgrade')",
+        );
+        await original.execute('PRAGMA user_version = 11');
+      } finally {
+        await original.close();
+      }
+
+      final upgrading = service(pickerRoots: pickerRoots);
+      await upgrading.initializeFreshInstallation();
+      final upgraded = await upgrading.openDatabase();
+      try {
+        expect(
+          (await upgraded.rows('PRAGMA user_version')).single['user_version'],
+          upgraded.schemaVersion,
+        );
+        await upgraded.execute(
+          "INSERT INTO crypto_outbox_reconciliations VALUES('account','before','after','record_policy_upgrade')",
+        );
+      } finally {
+        await upgraded.close();
+      }
+
+      final retained = File('${iosTemp.path}/jivie-invitation-diagnostic.json');
+      await retained.writeAsString('retained sample');
+      final cold = service(pickerRoots: pickerRoots);
+      await cold.preserveLegacyPickerCaches();
+      final status = await cold.initializeFreshInstallation();
+      expect(status.canContinueWithRetainedCopies, isTrue);
+      final reopened = await cold.openDatabase();
+      try {
+        expect(
+          (await reopened.rows(
+            "SELECT value FROM local_meta WHERE name='cold_boot_marker'",
+          )).single['value'],
+          'before upgrade',
+        );
+        expect(
+          (await reopened.rows(
+            "SELECT reason FROM crypto_outbox_reconciliations WHERE partition='account' AND old_request_id='before'",
+          )).single['reason'],
+          'record_policy_upgrade',
+        );
+      } finally {
+        await reopened.close();
+      }
+      expect(await retained.readAsString(), 'retained sample');
+      expect(keys.writes, 1);
+    },
+  );
+
+  test(
+    'cold start refuses a future encrypted database without replacing it',
+    () async {
+      final vault = service();
+      await vault.initializeFreshInstallation();
+      final database = await vault.openDatabase();
+      try {
+        await database.execute(
+          'PRAGMA user_version = ${database.schemaVersion + 1}',
+        );
+      } finally {
+        await database.close();
+      }
+      final before = await vault.databaseFile.readAsBytes();
+      await expectLater(
+        service().initializeFreshInstallation(),
+        throwsA(
+          isA<LocalVaultException>().having(
+            (e) => e.code,
+            'code',
+            'vault_schema_unsupported',
+          ),
+        ),
+      );
+      expect(await vault.databaseFile.readAsBytes(), before);
+      expect(keys.writes, 1);
+    },
+  );
+
+  test(
     'cosmetic desktop window sizes do not block fresh encrypted startup',
     () async {
       await preferences.setDouble('window_width', 1280);

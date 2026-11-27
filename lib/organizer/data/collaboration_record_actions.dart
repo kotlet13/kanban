@@ -40,10 +40,13 @@ extension CollaborationRecordActions on CollaborationRepository {
       [partition, scopeId],
     );
     if (rows.isEmpty) throw const CollaborationException('permission_revoked');
-    final scope = SharedScope.fromJson({
-      ...CollaborationRepository._map(rows.first['data']),
-      'blocked': rows.first['blocked'] == 1,
-    });
+    final scope = await database.resolveCachedParent(
+      partition,
+      SharedScope.fromJson({
+        ...CollaborationRepository._map(rows.first['data']),
+        'blocked': rows.first['blocked'] == 1,
+      }),
+    );
     final perRecord =
         allowRecordPolicy &&
         scope.recordPolicyVersion == 1 &&
@@ -334,6 +337,20 @@ extension CollaborationRecordActions on CollaborationRepository {
             _recordContractVersion) {
       throw const CollaborationException('client_upgrade_required');
     }
+    if (type == SharedRecordType.garden &&
+        payload?['version'] == 4 &&
+        contentRouteGuard != null) {
+      // Positioned gardens belong to the encrypted business document. The
+      // legacy plaintext garden API deliberately remains format 2/3; do not
+      // queue new work that would later be rejected by that server contract.
+      final protected = await database.rows(
+        "SELECT 1 FROM crypto_scope_state WHERE partition=? AND scope_id=? AND (floor>0 OR state IN ('active','committed','retired','fenced','verified')) LIMIT 1",
+        [partition, scope],
+      );
+      if (protected.isEmpty) {
+        throw const CollaborationException('client_upgrade_required');
+      }
+    }
     final root =
         scoped.projectRootId ??
         (scoped.parentSpaceId != null ? scoped.id : null);
@@ -428,6 +445,11 @@ extension CollaborationRecordActions on CollaborationRepository {
     }
     if (old != null && payload != null && old['payload'] != null) {
       final previous = CollaborationRepository._map(old['payload']);
+      if (type == SharedRecordType.garden &&
+          (previous['version'] as int? ?? 2) >
+              (payload['version'] as int? ?? 2)) {
+        throw const CollaborationException('client_upgrade_required');
+      }
       if (readSharedDate(previous, 'createdAt') !=
           readSharedDate(Map<String, dynamic>.from(payload), 'createdAt')) {
         throw const CollaborationException('validation_error');

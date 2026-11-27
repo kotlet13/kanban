@@ -4,7 +4,7 @@ import 'package:kanban/organizer/domain/shared_record_permissions.dart';
 
 void main() {
   test(
-    'pre-activation viewer author or assignee retains historical read-only contract including checkbox',
+    'retired direct reader cannot use author, assignee or shopping permissions',
     () {
       const scope = SharedScope(
         id: 'scope',
@@ -12,6 +12,7 @@ void main() {
         kind: SharedScopeKind.household,
         role: SharedRole.viewer,
       );
+      expect(scope.canRead, false);
       expect(
         SharedRecordPermissions.canEdit(
           scope: scope,
@@ -46,7 +47,7 @@ void main() {
           type: 'task',
           assignees: ['reader'],
         ),
-        true,
+        false,
       );
       expect(
         SharedRecordPermissions.canDelete(
@@ -64,7 +65,7 @@ void main() {
         ),
         false,
       );
-      expect(SharedRecordPermissions.canCheckShopping(activated), true);
+      expect(SharedRecordPermissions.canCheckShopping(activated), false);
     },
   );
 }

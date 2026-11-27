@@ -88,9 +88,20 @@ void main() {
           throw const CollaborationException('network');
         }
       };
-      await login('alice');
+      await expectLater(
+        login('alice'),
+        throwsA(
+          isA<CollaborationException>().having(
+            (e) => e.code,
+            'code',
+            'network',
+          ),
+        ),
+      );
+      expect(repository.state.session?.username, 'alice');
       expect(repository.state.lastSuccessfulSyncAt, isNull);
-      expect(repository.state.lastSyncAttemptAt, now);
+      // Access-review failure happened before any transfer attempt.
+      expect(repository.state.lastSyncAttemptAt, isNull);
       server.beforeCall = null;
       now = now.add(const Duration(minutes: 1));
       await repository.syncNow(resumePayments: false);
@@ -112,10 +123,20 @@ void main() {
           throw const CollaborationException('network');
         }
       };
-      await login('bob');
+      await expectLater(
+        login('bob'),
+        throwsA(
+          isA<CollaborationException>().having(
+            (e) => e.code,
+            'code',
+            'network',
+          ),
+        ),
+      );
       expect(repository.state.session?.username, 'bob');
       expect(repository.state.lastSuccessfulSyncAt, isNull);
-      expect(repository.state.lastSyncAttemptAt, now);
+      // Access-review failure happened before any transfer attempt.
+      expect(repository.state.lastSyncAttemptAt, isNull);
       server.beforeCall = null;
       await repository.close();
       database = SyncStatusDatabase(NativeDatabase.memory());
@@ -169,6 +190,9 @@ void main() {
       final first = now;
       now = now.add(const Duration(minutes: 1));
       final started = Completer<void>(), release = Completer<void>();
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
       database.beforePaymentResume = () async {
         started.complete();
         await release.future;
@@ -219,6 +243,9 @@ void main() {
       final first = now;
       now = now.add(const Duration(minutes: 1));
       final started = Completer<void>(), release = Completer<void>();
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
       database.beforePaymentResume = () async {
         server.beforeCall = (operation, _, __) async {
           if (operation == 'capabilities') {
@@ -234,9 +261,8 @@ void main() {
       };
       final sync = repository.syncNow();
       await started.future;
-      final calls = server.calls.length;
-      await repository.syncNow();
-      expect(server.calls.length, calls);
+      // A second full request now joins and schedules another coordinator pass.
+      // Observe this failed partial pass before asking for independent recovery.
       expect(repository.state.isSyncing, true);
       release.complete();
       await sync;
@@ -254,6 +280,9 @@ void main() {
       await login('alice');
       now = now.add(const Duration(minutes: 1));
       final started = Completer<void>(), release = Completer<void>();
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
       var delayed = false;
       server.beforeCall = (operation, _, __) async {
         if (operation == 'capabilities' && !delayed) {
@@ -264,19 +293,21 @@ void main() {
       };
       final sync = repository.syncNow();
       await started.future;
-      await login('bob');
+      final changed = repository.changes.firstWhere(
+        (_) => repository.state.session?.username == 'bob',
+      );
+      final switched = login('bob');
+      await changed;
       expect(repository.state.session?.username, 'bob');
       expect(repository.state.lastSyncAttemptAt, isNull);
       expect(repository.state.lastSuccessfulSyncAt, isNull);
       expect(repository.state.isSyncing, false);
       release.complete();
       await sync;
-      expect(repository.state.lastSyncAttemptAt, isNull);
-      expect(repository.state.lastSuccessfulSyncAt, isNull);
+      await switched;
+      expect(repository.state.lastSuccessfulSyncAt, now);
       expect(repository.state.isSyncing, false);
       server.beforeCall = null;
-      await repository.syncNow();
-      expect(repository.state.lastSuccessfulSyncAt, now);
     },
   );
   test(
@@ -285,6 +316,9 @@ void main() {
       await login('alice');
       now = now.add(const Duration(minutes: 1));
       final started = Completer<void>(), release = Completer<void>();
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
       database.beforePaymentResume = () async {
         started.complete();
         await release.future;

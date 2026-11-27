@@ -31,6 +31,8 @@ class _Secure implements AccountCryptoStore {
 /// after that boundary and exercise the actual signed grant/manifest/open-key
 /// verifier reached by normal read admission, without an HTTP fixture.
 class _Head implements VerifiedScopeHead {
+  @override
+  List<Map<String, dynamic>> get invitationPreauthorizations => const [];
   _Head(this.body, this.authorization, this.headHash);
   @override
   final Map<String, dynamic> body, authorization;

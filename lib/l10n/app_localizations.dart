@@ -1238,6 +1238,12 @@ abstract class AppLocalizations {
   /// **'The action failed. Check the connection and try again.'**
   String get sharingOperationFailed;
 
+  /// No description provided for @sharingRetiredInvitation.
+  ///
+  /// In en, this message translates to:
+  /// **'This invitation was issued for read-only access. Ask for a new invitation to join as a member.'**
+  String get sharingRetiredInvitation;
+
   /// No description provided for @sharingInvalidInvite.
   ///
   /// In en, this message translates to:
@@ -3739,6 +3745,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Prepare encrypted backup'**
   String get backupPrepare;
+
+  /// No description provided for @backupPrepareFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The encrypted backup could not be prepared from the data on this device.'**
+  String get backupPrepareFailed;
 
   /// No description provided for @backupPick.
   ///
@@ -10182,6 +10194,780 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A reason retained from an earlier held request describes that earlier attempt. It does not by itself confirm the current cause or that the required protection update is still unfinished.'**
   String get syncHeldPreviousReasonCaution;
+
+  /// No description provided for @pushNoticeGeneric.
+  ///
+  /// In en, this message translates to:
+  /// **'New notification'**
+  String get pushNoticeGeneric;
+
+  /// No description provided for @pushNoticeOpenDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Jivie to view details.'**
+  String get pushNoticeOpenDetails;
+
+  /// No description provided for @pushNoticeTaskAssigned.
+  ///
+  /// In en, this message translates to:
+  /// **'Task assigned to you'**
+  String get pushNoticeTaskAssigned;
+
+  /// No description provided for @pushNoticeTaskCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Task added'**
+  String get pushNoticeTaskCreated;
+
+  /// No description provided for @pushNoticeTaskUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Task updated'**
+  String get pushNoticeTaskUpdated;
+
+  /// No description provided for @pushNoticeTaskCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Task completed'**
+  String get pushNoticeTaskCompleted;
+
+  /// No description provided for @pushNoticeTaskDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Task deleted'**
+  String get pushNoticeTaskDeleted;
+
+  /// No description provided for @pushNoticeEventAssigned.
+  ///
+  /// In en, this message translates to:
+  /// **'Event assigned to you'**
+  String get pushNoticeEventAssigned;
+
+  /// No description provided for @pushNoticeEventCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Event added'**
+  String get pushNoticeEventCreated;
+
+  /// No description provided for @pushNoticeEventUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Event updated'**
+  String get pushNoticeEventUpdated;
+
+  /// No description provided for @pushNoticeEventDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Event deleted'**
+  String get pushNoticeEventDeleted;
+
+  /// No description provided for @pushNoticeProjectCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Project added'**
+  String get pushNoticeProjectCreated;
+
+  /// No description provided for @pushNoticeProjectUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Project updated'**
+  String get pushNoticeProjectUpdated;
+
+  /// No description provided for @pushNoticeProjectDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Project deleted'**
+  String get pushNoticeProjectDeleted;
+
+  /// No description provided for @pushNoticeShoppingListCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Shopping list added'**
+  String get pushNoticeShoppingListCreated;
+
+  /// No description provided for @pushNoticeShoppingListUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Shopping list updated'**
+  String get pushNoticeShoppingListUpdated;
+
+  /// No description provided for @pushNoticeShoppingListDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Shopping list deleted'**
+  String get pushNoticeShoppingListDeleted;
+
+  /// No description provided for @pushNoticeShoppingItemCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Item added to shopping list'**
+  String get pushNoticeShoppingItemCreated;
+
+  /// No description provided for @pushNoticeShoppingItemUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Shopping item updated'**
+  String get pushNoticeShoppingItemUpdated;
+
+  /// No description provided for @pushNoticeShoppingItemChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Item marked as bought'**
+  String get pushNoticeShoppingItemChecked;
+
+  /// No description provided for @pushNoticeShoppingItemDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Item removed from shopping list'**
+  String get pushNoticeShoppingItemDeleted;
+
+  /// No description provided for @pushNoticeIdeaCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Idea added'**
+  String get pushNoticeIdeaCreated;
+
+  /// No description provided for @pushNoticeIdeaUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Idea updated'**
+  String get pushNoticeIdeaUpdated;
+
+  /// No description provided for @pushNoticeIdeaDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Idea deleted'**
+  String get pushNoticeIdeaDeleted;
+
+  /// No description provided for @pushNoticeFinanceAccountCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Financial account added'**
+  String get pushNoticeFinanceAccountCreated;
+
+  /// No description provided for @pushNoticeFinanceAccountUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Financial account updated'**
+  String get pushNoticeFinanceAccountUpdated;
+
+  /// No description provided for @pushNoticeFinanceAccountDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Financial account deleted'**
+  String get pushNoticeFinanceAccountDeleted;
+
+  /// No description provided for @pushNoticeFinanceEntryCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Financial entry added'**
+  String get pushNoticeFinanceEntryCreated;
+
+  /// No description provided for @pushNoticeFinanceEntryUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Financial entry updated'**
+  String get pushNoticeFinanceEntryUpdated;
+
+  /// No description provided for @pushNoticeFinanceEntryDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Financial entry deleted'**
+  String get pushNoticeFinanceEntryDeleted;
+
+  /// No description provided for @pushNoticePersonalFinanceEntryCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Financial entry added'**
+  String get pushNoticePersonalFinanceEntryCreated;
+
+  /// No description provided for @pushNoticePersonalFinanceEntryUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Financial entry updated'**
+  String get pushNoticePersonalFinanceEntryUpdated;
+
+  /// No description provided for @pushNoticePersonalFinanceEntryDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Financial entry deleted'**
+  String get pushNoticePersonalFinanceEntryDeleted;
+
+  /// No description provided for @pushNoticeFinanceTransferCreated.
+  ///
+  /// In en, this message translates to:
+  /// **'Account transfer added'**
+  String get pushNoticeFinanceTransferCreated;
+
+  /// No description provided for @pushNoticeFinanceTransferUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Account transfer updated'**
+  String get pushNoticeFinanceTransferUpdated;
+
+  /// No description provided for @pushNoticeFinanceTransferDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Account transfer deleted'**
+  String get pushNoticeFinanceTransferDeleted;
+
+  /// No description provided for @pushNoticeReminderDue.
+  ///
+  /// In en, this message translates to:
+  /// **'Reminder'**
+  String get pushNoticeReminderDue;
+
+  /// No description provided for @pushNoticeInvitationAccepted.
+  ///
+  /// In en, this message translates to:
+  /// **'Invitation accepted'**
+  String get pushNoticeInvitationAccepted;
+
+  /// No description provided for @pushNoticeMemberJoined.
+  ///
+  /// In en, this message translates to:
+  /// **'New space member'**
+  String get pushNoticeMemberJoined;
+
+  /// No description provided for @reminderNoticeTask.
+  ///
+  /// In en, this message translates to:
+  /// **'Task reminder'**
+  String get reminderNoticeTask;
+
+  /// No description provided for @reminderNoticeTaskDue.
+  ///
+  /// In en, this message translates to:
+  /// **'Task due'**
+  String get reminderNoticeTaskDue;
+
+  /// No description provided for @reminderNoticeTaskBeforeDue.
+  ///
+  /// In en, this message translates to:
+  /// **'Task due soon'**
+  String get reminderNoticeTaskBeforeDue;
+
+  /// No description provided for @reminderNoticeEvent.
+  ///
+  /// In en, this message translates to:
+  /// **'Event reminder'**
+  String get reminderNoticeEvent;
+
+  /// No description provided for @reminderNoticeEventStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Event starting'**
+  String get reminderNoticeEventStart;
+
+  /// No description provided for @reminderNoticeFinance.
+  ///
+  /// In en, this message translates to:
+  /// **'Financial reminder'**
+  String get reminderNoticeFinance;
+
+  /// No description provided for @reminderNoticeSnoozed.
+  ///
+  /// In en, this message translates to:
+  /// **'Snoozed reminder'**
+  String get reminderNoticeSnoozed;
+
+  /// No description provided for @financeOverviewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Overview'**
+  String get financeOverviewTitle;
+
+  /// No description provided for @financeOverviewList.
+  ///
+  /// In en, this message translates to:
+  /// **'All entries'**
+  String get financeOverviewList;
+
+  /// No description provided for @financeOverviewPlanning.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan & accounts'**
+  String get financeOverviewPlanning;
+
+  /// No description provided for @financeOverviewFilters.
+  ///
+  /// In en, this message translates to:
+  /// **'Filters'**
+  String get financeOverviewFilters;
+
+  /// No description provided for @financeOverviewAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Accounts'**
+  String get financeOverviewAccounts;
+
+  /// No description provided for @financeOverviewIncome.
+  ///
+  /// In en, this message translates to:
+  /// **'Income'**
+  String get financeOverviewIncome;
+
+  /// No description provided for @financeOverviewExpense.
+  ///
+  /// In en, this message translates to:
+  /// **'Expenses'**
+  String get financeOverviewExpense;
+
+  /// No description provided for @financeOverviewHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'About this overview'**
+  String get financeOverviewHelp;
+
+  /// No description provided for @financeOverviewHelpBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The overview covers six months before the selected month, that month, and six months after it. Whole year covers all twelve months of the selected year. Expand a month for its entries or collapse a year for its summary. Year totals cover only the displayed months.\n\nIncome and expenses include posted and dated planned entries. The planned portion is shown separately; monthly rules can contribute estimates that have not been saved as entries. Undated entries are kept separate.\n\nClosing balance includes account opening balances and all known cash movements through the end of the period. It is labelled expected for open and future periods, or when it includes planned movements. Without complete data or suitable opening balances, the period net change is shown instead of an account balance.\n\nTransfers between accounts are neither income nor expenses. Currencies are always shown separately.'**
+  String get financeOverviewHelpBody;
+
+  /// No description provided for @financeOverviewPrevious.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous six months'**
+  String get financeOverviewPrevious;
+
+  /// No description provided for @financeOverviewNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next six months'**
+  String get financeOverviewNext;
+
+  /// No description provided for @financeOverviewCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current month'**
+  String get financeOverviewCurrent;
+
+  /// No description provided for @financeOverviewClosing.
+  ///
+  /// In en, this message translates to:
+  /// **'Closing balance'**
+  String get financeOverviewClosing;
+
+  /// No description provided for @financeOverviewExpectedClosing.
+  ///
+  /// In en, this message translates to:
+  /// **'Expected balance'**
+  String get financeOverviewExpectedClosing;
+
+  /// No description provided for @financeOverviewNetChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Net change'**
+  String get financeOverviewNetChange;
+
+  /// No description provided for @financeOverviewExpectedNetChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Expected net change'**
+  String get financeOverviewExpectedNetChange;
+
+  /// No description provided for @financeOverviewPlannedPart.
+  ///
+  /// In en, this message translates to:
+  /// **'Of which planned'**
+  String get financeOverviewPlannedPart;
+
+  /// No description provided for @financeOverviewIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Incomplete overview'**
+  String get financeOverviewIncomplete;
+
+  /// No description provided for @financeOverviewUndated.
+  ///
+  /// In en, this message translates to:
+  /// **'Undated'**
+  String get financeOverviewUndated;
+
+  /// No description provided for @financeOverviewEmptyMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'No entries this month.'**
+  String get financeOverviewEmptyMonth;
+
+  /// No description provided for @financeOverviewPartialYear.
+  ///
+  /// In en, this message translates to:
+  /// **'Displayed months'**
+  String get financeOverviewPartialYear;
+
+  /// No description provided for @financeOverviewEstimate.
+  ///
+  /// In en, this message translates to:
+  /// **'Monthly rule estimate'**
+  String get financeOverviewEstimate;
+
+  /// No description provided for @financeOverviewDetailsHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Balance, activity and plan'**
+  String get financeOverviewDetailsHelp;
+
+  /// No description provided for @financeOverviewUnknownBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'Balance unavailable'**
+  String get financeOverviewUnknownBalance;
+
+  /// No description provided for @financeOverviewRollingRange.
+  ///
+  /// In en, this message translates to:
+  /// **'±6 months'**
+  String get financeOverviewRollingRange;
+
+  /// No description provided for @financeOverviewCalendarYear.
+  ///
+  /// In en, this message translates to:
+  /// **'Whole year'**
+  String get financeOverviewCalendarYear;
+
+  /// No description provided for @financeOverviewPreviousYear.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous year'**
+  String get financeOverviewPreviousYear;
+
+  /// No description provided for @financeOverviewNextYear.
+  ///
+  /// In en, this message translates to:
+  /// **'Next year'**
+  String get financeOverviewNextYear;
+
+  /// No description provided for @financeOverviewCurrentYear.
+  ///
+  /// In en, this message translates to:
+  /// **'Current year'**
+  String get financeOverviewCurrentYear;
+
+  /// No description provided for @gardenPlayDefaultName.
+  ///
+  /// In en, this message translates to:
+  /// **'My garden'**
+  String get gardenPlayDefaultName;
+
+  /// No description provided for @gardenPlayExplore.
+  ///
+  /// In en, this message translates to:
+  /// **'Explore'**
+  String get gardenPlayExplore;
+
+  /// No description provided for @gardenPlayDraw.
+  ///
+  /// In en, this message translates to:
+  /// **'Bed'**
+  String get gardenPlayDraw;
+
+  /// No description provided for @gardenPlayPlant.
+  ///
+  /// In en, this message translates to:
+  /// **'Plant'**
+  String get gardenPlayPlant;
+
+  /// No description provided for @gardenPlayDrawHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag across the garden to draw a bed.'**
+  String get gardenPlayDrawHint;
+
+  /// No description provided for @gardenPlayPlantHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a bed for a plant, or drag to plant a row.'**
+  String get gardenPlayPlantHint;
+
+  /// No description provided for @gardenPlayExploreHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a bed or plant. Drag the selection to move it.'**
+  String get gardenPlayExploreHint;
+
+  /// No description provided for @gardenPlaySaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved on this device'**
+  String get gardenPlaySaved;
+
+  /// No description provided for @gardenPlaySaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving…'**
+  String get gardenPlaySaving;
+
+  /// No description provided for @gardenPlayUntouched.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw your first bed'**
+  String get gardenPlayUntouched;
+
+  /// No description provided for @gardenPlayPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes are not saved yet'**
+  String get gardenPlayPending;
+
+  /// No description provided for @gardenPlayRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try saving again'**
+  String get gardenPlayRetry;
+
+  /// No description provided for @gardenPlayRedo.
+  ///
+  /// In en, this message translates to:
+  /// **'Redo'**
+  String get gardenPlayRedo;
+
+  /// No description provided for @gardenPlayDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get gardenPlayDetails;
+
+  /// No description provided for @gardenPlayDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get gardenPlayDone;
+
+  /// No description provided for @gardenPlayPlan.
+  ///
+  /// In en, this message translates to:
+  /// **'Planning'**
+  String get gardenPlayPlan;
+
+  /// No description provided for @gardenPlayPlantedToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Planted today'**
+  String get gardenPlayPlantedToday;
+
+  /// No description provided for @gardenPlayPlantHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Place in the centre'**
+  String get gardenPlayPlantHere;
+
+  /// No description provided for @gardenPlayAddBed.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a bed in the centre'**
+  String get gardenPlayAddBed;
+
+  /// No description provided for @gardenPlayCollection.
+  ///
+  /// In en, this message translates to:
+  /// **'My garden journal'**
+  String get gardenPlayCollection;
+
+  /// No description provided for @gardenPlayFirstBed.
+  ///
+  /// In en, this message translates to:
+  /// **'First bed'**
+  String get gardenPlayFirstBed;
+
+  /// No description provided for @gardenPlayFirstPlant.
+  ///
+  /// In en, this message translates to:
+  /// **'First planting'**
+  String get gardenPlayFirstPlant;
+
+  /// No description provided for @gardenPlayFirstHarvest.
+  ///
+  /// In en, this message translates to:
+  /// **'First harvest'**
+  String get gardenPlayFirstHarvest;
+
+  /// No description provided for @gardenPlayVariety.
+  ///
+  /// In en, this message translates to:
+  /// **'A varied garden'**
+  String get gardenPlayVariety;
+
+  /// No description provided for @gardenPlayVarietyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Three different planted crops'**
+  String get gardenPlayVarietyHint;
+
+  /// No description provided for @gardenPlayAchievementLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Still growing'**
+  String get gardenPlayAchievementLocked;
+
+  /// No description provided for @gardenPlayAchievementUnlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Earned'**
+  String get gardenPlayAchievementUnlocked;
+
+  /// No description provided for @gardenPlayNextBed.
+  ///
+  /// In en, this message translates to:
+  /// **'Start with a bed. Draw on the empty garden.'**
+  String get gardenPlayNextBed;
+
+  /// No description provided for @gardenPlayNextPlant.
+  ///
+  /// In en, this message translates to:
+  /// **'Your bed is ready for its first plant.'**
+  String get gardenPlayNextPlant;
+
+  /// No description provided for @gardenPlayNextHarvest.
+  ///
+  /// In en, this message translates to:
+  /// **'Your garden is growing. Record the harvest when you pick it.'**
+  String get gardenPlayNextHarvest;
+
+  /// No description provided for @gardenPlayGrowing.
+  ///
+  /// In en, this message translates to:
+  /// **'Your garden has a story to tell.'**
+  String get gardenPlayGrowing;
+
+  /// No description provided for @gardenPlayCollectionEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Crops you mark as actually planted appear here.'**
+  String get gardenPlayCollectionEmpty;
+
+  /// No description provided for @gardenPlaySavedHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Each completed action is saved on this device. A shared garden syncs in the background. Undo saves a new change.'**
+  String get gardenPlaySavedHelp;
+
+  /// No description provided for @gardenPlayUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This garden is no longer accessible in the current space.'**
+  String get gardenPlayUnavailable;
+
+  /// No description provided for @gardenPlayConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'The garden changed while you were editing. Your changes are kept; automatic saving has stopped.'**
+  String get gardenPlayConflict;
+
+  /// No description provided for @gardenPlayReload.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the latest saved version'**
+  String get gardenPlayReload;
+
+  /// No description provided for @gardenPlayDiscardBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsaved changes will be discarded. Continue?'**
+  String get gardenPlayDiscardBody;
+
+  /// No description provided for @gardenPlayNewSeason.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a year'**
+  String get gardenPlayNewSeason;
+
+  /// No description provided for @gardenPlayCopySeason.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy as a plan'**
+  String get gardenPlayCopySeason;
+
+  /// No description provided for @gardenPlayNoPlantSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a crop and place it in a bed.'**
+  String get gardenPlayNoPlantSelected;
+
+  /// No description provided for @gardenPlayAppearance.
+  ///
+  /// In en, this message translates to:
+  /// **'Your garden blossoms as you reach milestones.'**
+  String get gardenPlayAppearance;
+
+  /// No description provided for @gardenPlayPlantCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Plantings'**
+  String get gardenPlayPlantCount;
+
+  /// No description provided for @gardenPlayRow.
+  ///
+  /// In en, this message translates to:
+  /// **'Row'**
+  String get gardenPlayRow;
+
+  /// No description provided for @gardenPlayPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Plant'**
+  String get gardenPlayPoint;
+
+  /// No description provided for @gardenPlayPlanHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'A plan stays planned. “Planted today” records today’s date.'**
+  String get gardenPlayPlanHelp;
+
+  /// No description provided for @gardenPlayAutosaveDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Valid entries are saved automatically.'**
+  String get gardenPlayAutosaveDetails;
+
+  /// No description provided for @gardenPlayGeometryShared.
+  ///
+  /// In en, this message translates to:
+  /// **'The bed layout is shared across years; plantings belong to individual seasons.'**
+  String get gardenPlayGeometryShared;
+
+  /// No description provided for @gardenPlayDuplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicate bed'**
+  String get gardenPlayDuplicate;
+
+  /// No description provided for @gardenPlayCopySuffix.
+  ///
+  /// In en, this message translates to:
+  /// **'copy'**
+  String get gardenPlayCopySuffix;
+
+  /// No description provided for @gardenPlayCustomYear.
+  ///
+  /// In en, this message translates to:
+  /// **'Season year'**
+  String get gardenPlayCustomYear;
+
+  /// No description provided for @gardenPlayInvalidField.
+  ///
+  /// In en, this message translates to:
+  /// **'Correct the highlighted entry before continuing.'**
+  String get gardenPlayInvalidField;
+
+  /// No description provided for @gardenPlayPlanNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Planting plan'**
+  String get gardenPlayPlanNotice;
+
+  /// No description provided for @gardenPlayAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Planting added'**
+  String get gardenPlayAdded;
+
+  /// No description provided for @gardenPlayHarvestRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'Harvest recorded'**
+  String get gardenPlayHarvestRecorded;
 }
 
 class _AppLocalizationsDelegate

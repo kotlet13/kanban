@@ -26,8 +26,9 @@ class _GardenController extends GardenController {
   Future<GardenSnapshot> build() async => GardenSnapshot(gardens: [garden]);
 
   @override
-  Future<void> updateGarden(
+  Future<Garden> saveDraft(
     Garden draft, {
+    bool isNew = false,
     String? expectedWorkspaceKey,
   }) async {
     submitted = draft;
@@ -68,16 +69,18 @@ void main() {
         tester.element(find.text('Under garden editor')),
       ).pushNamed('/garden');
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('garden-details')));
+      await tester.pumpAndSettle();
       final note = find.widgetWithText(TextFormField, 'Existing notes');
       await tester.ensureVisible(note);
       await tester.enterText(note, 'Existing notes plus unsaved season');
-      await tester.tap(find.byKey(const ValueKey('garden-save')));
+      await tester.pump(const Duration(milliseconds: 351));
       await tester.pumpAndSettle();
       final editor = find.byType(GardenEditor);
       final l = AppLocalizations.of(tester.element(editor))!;
       expect(editor, findsOneWidget);
-    expect(find.text(l.gardenEditConflict), findsOneWidget);
-    expect(find.text(l.sharingStaleEditor), findsNothing);
+      expect(find.text(l.gardenPlayConflict), findsOneWidget);
+      expect(find.text(l.sharingStaleEditor), findsNothing);
       expect(find.text(l.organizerConflict), findsNothing);
       expect(find.text('Existing notes plus unsaved season'), findsOneWidget);
       expect(garden.submitted?.notes, 'Existing notes plus unsaved season');

@@ -225,7 +225,7 @@ void main() {
   );
 
   testWidgets(
-    'viewer shared card offers report and membership without management',
+    'a cached project card is hidden after direct reader access ends',
     (tester) async {
       await pumpPanel(
         tester,
@@ -233,11 +233,8 @@ void main() {
         _shared(),
         language: 'en',
       );
-      final labels = await _menuLabels(tester);
-      expect(labels, containsAll(['Sharing and members', 'Report content']));
-      expect(labels, isNot(contains('Edit project')));
-      expect(labels, isNot(contains('Archive')));
-      expect(labels, isNot(contains('Delete')));
+      expect(_menu, findsNothing);
+      expect(find.text('$_rootId title'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

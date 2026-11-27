@@ -128,7 +128,10 @@ class _Fixture {
   AuthorityReuseController get authority => repo.authorityReuse;
 }
 
-Future<_Fixture> _setup({bool labelsV2 = false}) async {
+Future<_Fixture> _setup({
+  bool labelsV2 = false,
+  DateTime Function()? clock,
+}) async {
   final store = MemorySessionStore(), server = FakeServer();
   final transport = _Transport(server, store)..labelsV2 = labelsV2;
   final router = _Router();
@@ -138,6 +141,7 @@ Future<_Fixture> _setup({bool labelsV2 = false}) async {
     store,
     contentRouteGuard: const SyntheticContentRouteGuard(),
     cryptoRouter: router,
+    clock: clock,
   );
   addTearDown(repo.close);
   await repo.initialize();
@@ -156,10 +160,89 @@ Future<_Fixture> _setup({bool labelsV2 = false}) async {
 }
 
 void main() {
+  for (final code in ['network', 'rate_limited']) {
+    test(
+      'change-driven $code keeps proof and cursor until coordinator recovers',
+      () async {
+        var now = DateTime.utc(2026, 11, 13);
+        final f = await _setup(clock: () => now);
+        final own = f.authority.tokenForScope(null);
+        final a = f.authority.tokenForScope(f.a);
+        final generation = f.authority.generation;
+        final cursor = await f.repo.database.rows(
+          "SELECT * FROM local_meta WHERE name LIKE 'account_changes_v1:%'",
+        );
+        final successful = f.repo.state.lastSuccessfulSyncAt;
+        f.transport.failure = CollaborationApiException(code);
+        await expectLater(
+          f.repo.syncNow(),
+          throwsA(isA<CollaborationApiException>()),
+        );
+        expect(f.authority.enabled, isTrue);
+        expect(f.authority.generation, generation);
+        expect(f.authority.tokenForScope(null), same(own));
+        expect(f.authority.tokenForScope(f.a), same(a));
+        expect(f.repo.state.lastError?.code, code);
+        expect(f.repo.state.lastSuccessfulSyncAt, successful);
+        expect(
+          await f.repo.database.rows(
+            "SELECT * FROM local_meta WHERE name LIKE 'account_changes_v1:%'",
+          ),
+          cursor,
+        );
+        // Recovery is a distinct step: unchanged state must not force a full
+        // access scan merely because the previous probe could not be delivered.
+        f.transport.failure = null;
+        f.transport.operations.clear();
+        now = now.add(const Duration(minutes: 2));
+        await f.repo.syncNow();
+        expect(f.transport.operations, ['account.changes']);
+        expect(f.authority.tokenForScope(f.a), same(a));
+        expect(f.repo.state.lastError, isNull);
+      },
+    );
+  }
+
+  for (final code in [
+    'access_revoked',
+    'session_expired',
+    'invalid_response',
+  ]) {
+    test(
+      'change-driven $code still retires previously verified authority',
+      () async {
+        final f = await _setup();
+        final before = f.authority.tokenForScope(f.a);
+        f.transport.failure = CollaborationApiException(code);
+        await expectLater(f.repo.syncNow(), throwsA(anything));
+        expect(f.authority.enabled, isFalse);
+        expect(f.authority.tokenForScope(f.a), isNot(same(before)));
+      },
+    );
+  }
+
+  test(
+    'change-driven outage never re-enables explicitly invalidated authority',
+    () async {
+      final f = await _setup();
+      f.authority.invalidate();
+      final generation = f.authority.generation;
+      f.transport.failure = const CollaborationApiException('network');
+      await expectLater(f.repo.syncNow(), throwsA(anything));
+      expect(f.authority.enabled, isFalse);
+      expect(f.authority.generation, generation);
+    },
+  );
+
   test(
     'P6 targeted access selection leaves independent scope directory cached',
     () async {
       final f = await _setup(labelsV2: true);
+      // Unchanged account.changes no longer causes an implicit full directory
+      // read. Establish the independent cache that this regression preserves.
+      await f.repo.members(f.b);
+      expect(f.repo.state.membersForScope(f.b), isNotEmpty);
+      f.transport.operations.clear();
       f.transport.cursor = 'targeted-label-change';
       f.transport.scopes = {
         f.a: ['access'],
@@ -416,7 +499,7 @@ void main() {
 
   for (final malformed in [false, true]) {
     test(
-      'failed probe disables reuse preserving exact local pending malformed=$malformed',
+      'change-driven failed probe preserves pending and retires only malformed=$malformed',
       () async {
         final f = await _setup();
         await f.repo.createTask(scopeId: f.a, title: 'Local draft retained');
@@ -426,7 +509,7 @@ void main() {
           f.transport.failure = const CollaborationApiException('network');
         }
         await expectLater(f.repo.syncNow(), throwsA(anything));
-        expect(f.authority.enabled, isFalse);
+        expect(f.authority.enabled, !malformed);
         expect(await f.repo.database.rows('SELECT * FROM outbox'), before);
         expect(f.transport.operations, ['account.changes']);
       },

@@ -1,18 +1,27 @@
 import 'dart:convert';
-import 'dart:ui' show Locale;
-import '../../../l10n/app_localizations.dart';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../domain/remote_push_models.dart';
+import 'push_notice_copy.dart';
 
 class SystemPushMessage {
-  const SystemPushMessage(this.reference, this.language, this.sound);
+  const SystemPushMessage(
+    this.reference,
+    this.language,
+    this.sound, {
+    this.eventKind,
+    this.reminderKind,
+  });
   final RemotePushReference reference;
   final String language;
-  String get title => 'Jivie';
-  String get body =>
-      lookupAppLocalizations(Locale(language)).notificationPrivateReminder;
+
+  /// Presentation only; it never selects a target or grants access.
+  final String? eventKind;
+  final String? reminderKind;
+  String get title =>
+      PushNoticeCopy(language).title(eventKind, reminderKind: reminderKind);
+  String get body => PushNoticeCopy(language).body;
   final bool sound;
 
   static Map<String, Object?> referenceData(Map<String, Object?> data) => {
@@ -37,6 +46,12 @@ class SystemPushMessage {
       reference,
       data['language'] as String,
       data['sound'] == '1',
+      eventKind: data['eventKind'] is String
+          ? data['eventKind'] as String
+          : null,
+      reminderKind: data['reminderKind'] is String
+          ? data['reminderKind'] as String
+          : null,
     );
   }
 
@@ -67,8 +82,8 @@ class SystemPushGroup {
           if (item.groupKey == message.groupKey &&
               item.id != message.summaryId &&
               item.id != message.id)
-            message.body,
-        message.body,
+            PushNoticeCopy(message.language).previousTitle(item.title),
+        message.title,
       ];
   final List<String> lines;
   int get count => lines.length;

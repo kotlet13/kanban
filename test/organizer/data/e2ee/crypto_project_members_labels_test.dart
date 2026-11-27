@@ -91,11 +91,17 @@ class _Directory implements AccountDirectoryRepository {
     calls++;
     expect(scopeId, scope);
     expect(headHash, hash);
-    expect(accountIds, [other, third]);
+    expect(accountIds, [other]);
     if (unsupported) {
       throw const CollaborationApiException('unsupported_operation');
     }
-    return response;
+    return {
+      ...response,
+      'accountIds': accountIds,
+      'labels': (response['labels'] as List)
+          .where((row) => accountIds.contains(row['accountId']))
+          .toList(),
+    };
   }
 
   @override
@@ -130,6 +136,10 @@ class _Head implements VerifiedScopeHead {
 }
 
 class _Access implements SessionCryptoAccess {
+  @override
+  Future<List<Map<String, dynamic>>> acceptedMembersForDisplay(
+    VerifiedScopeHead head,
+  ) async => head.members;
   @override
   Future<VerifiedScopeHead> currentHead(
     String scopeId, {
@@ -328,7 +338,7 @@ void main() {
       expect(rows[0]['displayName'], 'Preizkus A');
       expect(rows[1]['displayName'], 'Preizkus B');
       expect(rows[1]['role'], 'member');
-      expect(rows[2]['role'], 'viewer');
+      expect(rows.map((r) => r['accountId']), [own, other]);
       expect(rows[1]['labelUnavailable'], false);
     },
   );
@@ -347,7 +357,7 @@ void main() {
       expect(rows[1]['labelUnavailable'], true);
       expect(rows[1]['username'], other);
       expect(rows[1]['displayName'], '');
-      expect(rows[2]['username'], third);
+      expect(rows.map((r) => r['accountId']), isNot(contains(third)));
       expect(directory.calls, 1);
     },
   );

@@ -107,6 +107,51 @@ class GardenArea {
   }
 }
 
+/// A plant or row in normalized coordinates relative to its own bed. Moving or
+/// resizing a bed therefore preserves the planting's place within that bed.
+class GardenPlantingPlacement {
+  const GardenPlantingPlacement({
+    required this.x,
+    required this.y,
+    double? endX,
+    double? endY,
+  }) : endX = endX ?? x,
+       endY = endY ?? y;
+
+  final double x, y, endX, endY;
+  bool get isPoint => x == endX && y == endY;
+
+  GardenPlantingPlacement copyWith({
+    double? x,
+    double? y,
+    double? endX,
+    double? endY,
+  }) => GardenPlantingPlacement(
+    x: x ?? this.x,
+    y: y ?? this.y,
+    endX: endX ?? this.endX,
+    endY: endY ?? this.endY,
+  );
+
+  Map<String, Object?> toJson() => {'x': x, 'y': y, 'endX': endX, 'endY': endY};
+
+  factory GardenPlantingPlacement.fromJson(Map<String, dynamic> json) {
+    _keys(json, {'x', 'y', 'endX', 'endY'});
+    return GardenPlantingPlacement(
+      x: (json['x'] as num).toDouble(),
+      y: (json['y'] as num).toDouble(),
+      endX: (json['endX'] as num).toDouble(),
+      endY: (json['endY'] as num).toDouble(),
+    )..validate();
+  }
+
+  void validate() {
+    if ([x, y, endX, endY].any((v) => !v.isFinite || v < 0 || v > 1)) {
+      throw const FormatException('Garden planting outside bed');
+    }
+  }
+}
+
 /// A calendar date is stored without a timezone; it is not a delivery instant.
 /// Decoded values use UTC calendar markers. Format their date fields directly
 /// without converting to local time, which could change the calendar day.
@@ -126,7 +171,9 @@ class GardenPlanting {
     this.spacingCm,
     this.illustration = GardenCropIllustration.generic,
     this.visualGrowthDays = 60,
+    this.placement,
   });
+  final GardenPlantingPlacement? placement;
   final bool harvested;
   final double? spacingCm;
   final GardenCropIllustration illustration;
@@ -137,7 +184,8 @@ class GardenPlanting {
       harvested ||
       spacingCm != null ||
       illustration != GardenCropIllustration.generic ||
-      visualGrowthDays != 60;
+      visualGrowthDays != 60 ||
+      placement != null;
   final String id, areaId, crop, variety, family, notes;
   final GardenPlantingStatus status;
   final DateTime? sowAt, plantAt, harvestAt;
@@ -158,6 +206,8 @@ class GardenPlanting {
     bool clearSowAt = false,
     bool clearPlantAt = false,
     bool clearHarvestAt = false,
+    GardenPlantingPlacement? placement,
+    bool clearPlacement = false,
   }) => GardenPlanting(
     id: id,
     areaId: areaId,
@@ -173,8 +223,9 @@ class GardenPlanting {
     spacingCm: clearSpacing ? null : spacingCm ?? this.spacingCm,
     illustration: illustration ?? this.illustration,
     visualGrowthDays: visualGrowthDays ?? this.visualGrowthDays,
+    placement: clearPlacement ? null : placement ?? this.placement,
   );
-  Map<String, Object?> toJson({bool? scene}) => {
+  Map<String, Object?> toJson({bool? scene, bool? positioned}) => {
     'id': id,
     'areaId': areaId,
     'crop': crop,
@@ -191,9 +242,15 @@ class GardenPlanting {
       'illustration': illustration.name,
       'visualGrowthDays': visualGrowthDays,
     },
+    if (positioned ?? placement != null) 'placement': placement?.toJson(),
   };
-  factory GardenPlanting.fromJson(Map<String, dynamic> json, {bool? scene}) {
+  factory GardenPlanting.fromJson(
+    Map<String, dynamic> json, {
+    bool? scene,
+    bool? positioned,
+  }) {
     final enhanced = scene ?? json.containsKey('harvested');
+    final hasPlacement = positioned ?? json.containsKey('placement');
     _keys(json, {
       'id',
       'areaId',
@@ -211,6 +268,7 @@ class GardenPlanting {
         'illustration',
         'visualGrowthDays',
       ],
+      if (hasPlacement) 'placement',
     });
     return GardenPlanting(
       id: json['id'] as String,
@@ -229,9 +287,15 @@ class GardenPlanting {
           ? GardenCropIllustration.values.byName(json['illustration'] as String)
           : GardenCropIllustration.generic,
       visualGrowthDays: enhanced ? json['visualGrowthDays'] as int : 60,
+      placement: hasPlacement && json['placement'] != null
+          ? GardenPlantingPlacement.fromJson(
+              json['placement'] as Map<String, dynamic>,
+            )
+          : null,
     )..validate();
   }
   void validate() {
+    placement?.validate();
     _id(id);
     _id(areaId);
     _text(crop, 200, required: true);
@@ -284,18 +348,28 @@ class GardenSeason {
       );
   List<GardenPlanting> plantingsForArea(String areaId) =>
       List.unmodifiable(plantings.where((p) => p.areaId == areaId));
-  Map<String, Object?> toJson({bool? scene}) => {
+  Map<String, Object?> toJson({bool? scene, bool? positioned}) => {
     'year': year,
     'notes': notes,
-    'plantings': plantings.map((p) => p.toJson(scene: scene)).toList(),
+    'plantings': plantings
+        .map((p) => p.toJson(scene: scene, positioned: positioned))
+        .toList(),
   };
-  factory GardenSeason.fromJson(Map<String, dynamic> json, {bool? scene}) {
+  factory GardenSeason.fromJson(
+    Map<String, dynamic> json, {
+    bool? scene,
+    bool? positioned,
+  }) {
     _keys(json, {'year', 'notes', 'plantings'});
     return GardenSeason(
       year: json['year'] as int,
       notes: json['notes'] as String,
       plantings: (json['plantings'] as List).map(
-        (v) => GardenPlanting.fromJson(v as Map<String, dynamic>, scene: scene),
+        (v) => GardenPlanting.fromJson(
+          v as Map<String, dynamic>,
+          scene: scene,
+          positioned: positioned,
+        ),
       ),
     )..validate();
   }
@@ -355,7 +429,11 @@ class Garden {
       formatVersion >= 3 ||
       hasPhysicalSize ||
       seasons.any((s) => s.plantings.any((p) => p.hasSceneData));
-  int get documentVersion => hasSceneData ? 3 : 2;
+  bool get hasPositionedPlantings =>
+      formatVersion >= 4 ||
+      seasons.any((s) => s.plantings.any((p) => p.placement != null));
+  int get documentVersion =>
+      hasPositionedPlantings ? 4 : (hasSceneData ? 3 : 2);
   final List<GardenArea> areas;
   final List<GardenSeason> seasons;
   GardenSeason? seasonForYear(int year) =>
@@ -370,6 +448,7 @@ class Garden {
     Iterable<GardenArea>? areas,
     Iterable<GardenSeason>? seasons,
     int? revision,
+    int? minimumFormatVersion,
     DateTime? updatedAt,
   }) => Garden(
     id: id,
@@ -377,7 +456,11 @@ class Garden {
     notes: notes ?? this.notes,
     widthMeters: widthMeters ?? this.widthMeters,
     heightMeters: heightMeters ?? this.heightMeters,
-    formatVersion: formatVersion,
+    formatVersion: [
+      formatVersion,
+      documentVersion,
+      if (minimumFormatVersion != null) minimumFormatVersion,
+    ].reduce((a, b) => a > b ? a : b),
     areas: areas ?? this.areas,
     seasons: seasons ?? this.seasons,
     revision: revision ?? this.revision,
@@ -394,7 +477,12 @@ class Garden {
     'name': name,
     'notes': notes,
     'areas': areas.map((v) => v.toJson()).toList(),
-    'seasons': seasons.map((v) => v.toJson(scene: hasSceneData)).toList(),
+    'seasons': seasons
+        .map(
+          (v) =>
+              v.toJson(scene: hasSceneData, positioned: hasPositionedPlantings),
+        )
+        .toList(),
     'revision': revision,
     'createdAt': createdAt.toUtc().toIso8601String(),
     'updatedAt': updatedAt.toUtc().toIso8601String(),
@@ -402,12 +490,16 @@ class Garden {
   factory Garden.fromJson(Map<String, dynamic> json) {
     final extended = json.containsKey('version');
     if (extended &&
-        (json['version'] is! int || !const [2, 3].contains(json['version']))) {
+        (json['version'] is! int ||
+            !const [2, 3, 4].contains(json['version']))) {
       throw const FormatException('Unsupported garden version');
     }
     _keys(json, {
       if (extended) ...['version', 'seasons'],
-      if (json['version'] == 3) ...['widthMeters', 'heightMeters'],
+      if (const [3, 4].contains(json['version'])) ...[
+        'widthMeters',
+        'heightMeters',
+      ],
       'id',
       'name',
       'notes',
@@ -430,7 +522,8 @@ class Garden {
           ? (json['seasons'] as List).map(
               (v) => GardenSeason.fromJson(
                 v as Map<String, dynamic>,
-                scene: json['version'] == 3,
+                scene: const [3, 4].contains(json['version']),
+                positioned: json['version'] == 4,
               ),
             )
           : const [],
@@ -454,7 +547,7 @@ class Garden {
     _id(id);
     _text(name, 200, required: true);
     _text(notes, 20000);
-    if (!const [2, 3].contains(formatVersion) ||
+    if (!const [2, 3, 4].contains(formatVersion) ||
         (widthMeters == null) != (heightMeters == null) ||
         [
           widthMeters,
@@ -517,7 +610,9 @@ class GardenSnapshot {
         for (final p in s.plantings) p.id,
   };
   Map<String, Object?> toJson() => {
-    'version': gardens.any((g) => g.hasSceneData) ? 3 : 2,
+    'version': gardens.any((g) => g.hasPositionedPlantings)
+        ? 4
+        : (gardens.any((g) => g.hasSceneData) ? 3 : 2),
     'revision': revision,
     'gardens': gardens.map((g) => g.toJson()).toList(),
   };
@@ -525,7 +620,7 @@ class GardenSnapshot {
     try {
       _keys(json, {'version', 'revision', 'gardens'});
       if (json['version'] is! int ||
-          !const [1, 2, 3].contains(json['version'])) {
+          !const [1, 2, 3, 4].contains(json['version'])) {
         throw const FormatException();
       }
       final snapshot = GardenSnapshot(
@@ -535,7 +630,9 @@ class GardenSnapshot {
           if ((json['version'] == 1 && payload.containsKey('version')) ||
               (json['version'] == 2 && payload['version'] != 2) ||
               (json['version'] == 3 &&
-                  !const [2, 3].contains(payload['version']))) {
+                  !const [2, 3].contains(payload['version'])) ||
+              (json['version'] == 4 &&
+                  !const [2, 3, 4].contains(payload['version']))) {
             throw const FormatException('Garden snapshot version mismatch');
           }
           return Garden.fromJson(payload);

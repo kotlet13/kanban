@@ -24,6 +24,9 @@ extension CryptoAcceptedScope on CryptoBusinessSession {
         'id': scopeId,
       }, descriptors);
       final value = projected.value;
+      if (projected.denied) {
+        throw const CryptoAuthorityPending('scope_read_forbidden');
+      }
       if (projected.pending ||
           value == null ||
           value['metadataRevision'] == 0) {

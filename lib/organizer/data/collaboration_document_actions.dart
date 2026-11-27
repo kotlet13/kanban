@@ -176,8 +176,20 @@ class SharedDocumentsContext {
     }
   }
 
-  Future<void> _initialize({String? localPreviewFeature}) async {
+  Future<void> _checkStoredRead() async {
     check();
+    final current = await _repo._storedScope(partition, scopeId);
+    check();
+    if (current == null || !current.canRead) {
+      _denied = true;
+      _bytes.clear();
+      _onAccessLost?.call();
+      throw const CollaborationException('permission_revoked');
+    }
+  }
+
+  Future<void> _initialize({String? localPreviewFeature}) async {
+    await _checkStoredRead();
     if (localPreviewFeature != null) {
       await _refreshDocumentCreators();
       await _readCapabilities(tolerateUnknown: true);
@@ -333,6 +345,7 @@ class SharedDocumentsContext {
               readOrWrite,
             );
       drain?.accept(result);
+      await _checkStoredRead();
       await _refreshDocumentCreators();
       if (write) {
         _checkDocumentWrite(operation, params);
@@ -392,7 +405,7 @@ class SharedDocumentsContext {
       'SELECT value FROM local_meta WHERE name=?',
       ['$_prefix$kind:$id'],
     );
-    check();
+    await _checkStoredRead();
     return rows.isEmpty ? null : jsonDecode(rows.single['value'] as String);
   }
 
@@ -459,7 +472,7 @@ class SharedDocumentsContext {
     check();
     try {
       final result = await read();
-      check();
+      await _checkStoredRead();
       return result;
     } on FormatException {
       check();
@@ -841,7 +854,7 @@ class _RemoteSpreadsheetGateway
             id,
           )
         : null;
-    context.check();
+    await context._checkStoredRead();
     return rows.isEmpty && recovered == null
         ? null
         : SpreadsheetDraft.fromJson(
@@ -1012,7 +1025,7 @@ class _RemoteAttachmentGateway
     if (hash != metadata.sha256) {
       throw const CollaborationException('invalid_response');
     }
-    context.check();
+    await context._checkStoredRead();
   }
 
   @override

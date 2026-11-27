@@ -118,6 +118,76 @@ class GardenRepository {
     return current;
   }
 
+  /// Saves one completed gesture and returns the version committed by this
+  /// write, before another writer can replace it. New drafts retain their UUID.
+  Future<Garden> saveDraft(
+    Garden garden, {
+    bool isNew = false,
+    String? expectedWorkspaceKey,
+  }) {
+    final generation = storage.identityGeneration;
+    final workspace = expectedWorkspaceKey ?? storage.workspaceKey;
+    void checkIdentity() {
+      if (_closed ||
+          generation != storage.identityGeneration ||
+          workspace != storage.workspaceKey) {
+        throw const OrganizerConflictException('Garden workspace changed');
+      }
+    }
+
+    return _queue(() async {
+      final (committedSnapshot, committed) = await storage.database.transaction(
+        () async {
+          checkIdentity();
+          final previous = await storage.read();
+          checkIdentity();
+          final now = _clock().toUtc();
+          Garden updated;
+          if (isNew) {
+            if (garden.revision != 0 ||
+                previous.gardens.any((value) => value.id == garden.id)) {
+              throw const OrganizerConflictException('Garden already exists');
+            }
+            updated = garden.copyWith(name: garden.name.trim());
+          } else {
+            final current = _current(previous, garden);
+            updated = garden.copyWith(
+              name: garden.name.trim(),
+              revision: current.revision + 1,
+              updatedAt: now.isBefore(current.updatedAt)
+                  ? current.updatedAt
+                  : now,
+            );
+          }
+          await storage.write(
+            GardenSnapshot(
+              revision: previous.revision,
+              gardens: isNew
+                  ? [...previous.gardens, updated]
+                  : previous.gardens.map(
+                      (value) => value.id == garden.id ? updated : value,
+                    ),
+            ),
+            expectedRevision: previous.revision,
+            expectedWorkspaceKey: workspace,
+            expectedIdentityGeneration: generation,
+          );
+          checkIdentity();
+          final snapshot = await storage.read();
+          checkIdentity();
+          final saved = snapshot.gardens
+              .where((value) => value.id == garden.id)
+              .single;
+          return (snapshot, saved);
+        },
+      );
+      _snapshot = committedSnapshot;
+      _changes.add(committedSnapshot);
+      storage.database.personalChanged();
+      return committed;
+    });
+  }
+
   Future<void> updateGarden(Garden garden, {String? expectedWorkspaceKey}) =>
       _change<void>((s) {
         final current = _current(s, garden), now = _clock().toUtc();

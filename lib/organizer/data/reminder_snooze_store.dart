@@ -216,6 +216,7 @@ class ReminderSnoozeStore {
             scheduledAt: at,
             reason: plan.reason,
             target: plan.target,
+            deadlineOffsetMinutes: offset,
           );
         }
         if (jsonEncode(value) != row['value']) {
@@ -300,6 +301,7 @@ class ReminderSnoozeStore {
             target: plan.target,
             reason: plan.reason,
             isSnoozed: true,
+            deadlineOffsetMinutes: plan.deadlineOffsetMinutes,
           );
         }
       }

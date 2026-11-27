@@ -9,6 +9,12 @@ import 'crypto_record_address.dart' show isCryptoCanonicalUuid;
 import 'crypto_sync_repository.dart';
 import 'scope_crypto_codec.dart';
 
+typedef _CheckpointAssertion = ({
+  Map<String, dynamic> proof,
+  Map command,
+  Map payload,
+});
+
 /// A new, verified assertion can fulfill an obsolete checkpoint assertion.
 /// This is local derived-work bookkeeping, never a server terminal outcome.
 /// The prefix is deliberately absent from FILE local-intent export allowlists.
@@ -23,7 +29,7 @@ class CryptoCheckpointSupersession {
   ) async {
     final db = context.database, partition = context.partition;
     final inventory = await db.rows(
-      "SELECT request_id,LENGTH(CAST(signed_body AS BLOB))+COALESCE(LENGTH(CAST(response AS BLOB)),0) AS bytes FROM crypto_outbox WHERE partition=? AND operation='crypto2.domain.checkpoint' AND state='blocked' AND ${cryptoActiveOutboxPredicate()} ORDER BY sequence LIMIT 65",
+      "SELECT request_id,LENGTH(CAST(signed_body AS BLOB))+COALESCE(LENGTH(CAST(response AS BLOB)),0) AS bytes FROM crypto_outbox WHERE partition=? AND operation='crypto2.domain.checkpoint' AND state IN ('pending','blocked') AND ${cryptoActiveOutboxPredicate()} ORDER BY sequence LIMIT 65",
       [partition],
     );
     if (inventory.isEmpty ||
@@ -31,6 +37,26 @@ class CryptoCheckpointSupersession {
         inventory.fold<int>(0, (n, r) => n + (r['bytes'] as int)) > 1048576) {
       return 0;
     }
+    final related =
+        <({Map<String, Object?> row, _CheckpointAssertion assertion})>[];
+    for (final item in inventory) {
+      final old = await context.queue.store.outgoing(
+        item['request_id'] as String,
+      );
+      if (old == null ||
+          old['operation'] != 'crypto2.domain.checkpoint' ||
+          !(old['state'] == 'pending' && old['response'] == null ||
+              old['state'] == 'blocked' && _eligibleReason(old['response']))) {
+        continue;
+      }
+      final assertion = _decode(old['signed_body']);
+      if (assertion != null &&
+          assertion.payload['scopeId'] == scope &&
+          assertion.payload['domain'] == domain) {
+        related.add((row: old, assertion: assertion));
+      }
+    }
+    if (related.isEmpty) return 0;
     return context.access.withVerifiedOperation(() async {
       void current() {
         if (!context.account.directory.isCurrent()) {
@@ -90,25 +116,16 @@ class CryptoCheckpointSupersession {
           await _hash(replacement.proof) == nextRow['request_hash'];
       if (nextRow != null && !localReplacement) return 0;
       var changed = 0;
-      for (final item in inventory) {
+      for (final candidate in related) {
         current();
-        final old = await context.queue.store.outgoing(
-          item['request_id'] as String,
-        );
-        if (old == null || old['state'] != 'blocked') continue;
-        final previous = _decode(old['signed_body']);
-        if (previous == null ||
-            !_identity(previous.command) ||
+        final old = candidate.row, previous = candidate.assertion;
+        if (!_identity(previous.command) ||
             previous.command['requestId'] != old['request_id'] ||
-            old['operation'] != 'crypto2.domain.checkpoint' ||
-            await _hash(previous.proof) != old['request_hash'] ||
-            !_eligibleReason(old['response'])) {
+            await _hash(previous.proof) != old['request_hash']) {
           continue;
         }
         final before = previous.payload;
-        if (before['scopeId'] != scope ||
-            before['domain'] != domain ||
-            before['expectedSequence'] is! int ||
+        if (before['expectedSequence'] is! int ||
             (before['expectedSequence'] as int) >
                 (payload['expectedSequence'] as int) ||
             before['epoch'] is! int ||
@@ -156,7 +173,18 @@ class CryptoCheckpointSupersession {
         } on FormatException {
           continue;
         }
-        if (!await context.queue.hasUnknownHeldReceipt(
+        if (old['state'] == 'pending') {
+          // Prefer the original receipt. A bound unknown reply allows the
+          // replacement to retire derived work locally, without forging an ACK.
+          var unknown = false;
+          await context.queue.reconcileTerminalReceipts(
+            requestIds: {old['request_id'] as String},
+            checkCurrent: () async => current(),
+            settleRejected: false,
+            onBoundUnknown: (_) => unknown = true,
+          );
+          if (!unknown) continue;
+        } else if (!await context.queue.hasUnknownHeldReceipt(
           requestId: old['request_id'] as String,
           requestHash: old['request_hash'] as String,
           checkCurrent: () async => current(),
@@ -179,6 +207,7 @@ class CryptoCheckpointSupersession {
           CryptoJson.encode({
             'version': localReplacement ? 1 : 2,
             'oldRequestHash': old['request_hash'],
+            if (old['state'] == 'pending') 'pendingUnknown': true,
             'newRequestId': next['requestId'],
             'newRequestHash': await _hash(replacement.proof),
             if (!localReplacement)
@@ -208,7 +237,7 @@ class CryptoCheckpointSupersession {
             return false;
           }
           if (stillOld == null ||
-              stillOld['state'] != 'blocked' ||
+              stillOld['state'] != old['state'] ||
               stillOld['request_hash'] != old['request_hash'] ||
               stillOld['signed_body'] != old['signed_body'] ||
               stillOld['response'] != old['response'] ||
@@ -426,9 +455,7 @@ class CryptoCheckpointSupersession {
     }
   }
 
-  ({Map<String, dynamic> proof, Map command, Map payload})? _decode(
-    Object? raw,
-  ) {
+  _CheckpointAssertion? _decode(Object? raw) {
     try {
       final proof = Map<String, dynamic>.from(jsonDecode(raw as String) as Map);
       if (proof.length != 2 ||

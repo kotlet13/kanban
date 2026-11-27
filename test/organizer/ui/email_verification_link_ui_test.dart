@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kanban/organizer/domain/collaboration_models.dart';
+import 'package:kanban/organizer/state/collaboration_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kanban/organizer/platform/email_verification/email_verification_link.dart';
 import 'package:kanban/organizer/platform/email_verification/email_verification_link_review.dart';
 import 'package:kanban/organizer/presentation/onboarding/account_email_card.dart';
@@ -56,11 +57,50 @@ EmailVerificationLink link({bool foreign = false}) => EmailVerificationLink(
   token: 'fhv1_${'a' * 64}',
 );
 
+PendingInvitation _existingInvitation() => PendingInvitation(
+  serverUrl: sharingSession().serverUrl,
+  serverId: sharingSession().serverId,
+  accountPartition: sharingSession().partition,
+  invitationId: '10000000-0000-4000-8000-000000000002',
+  token: 'fhi4_${'c' * 64}',
+  expiresAt: DateTime.utc(2027),
+);
+
+void _expectSameInvitationAndCard(
+  WidgetTester tester,
+  _Controller controller,
+  PendingInvitation pending,
+  Element originalCard,
+) {
+  final card = tester.element(find.byType(AccountEmailCard));
+  final container = ProviderScope.containerOf(card);
+  expect(card, same(originalCard), reason: 'Continue the mounted setup step');
+  expect(controller.savedInvitation, same(pending));
+  expect(
+    container.read(securePendingInvitationProvider).valueOrNull?.toJson(),
+    pending.toJson(),
+  );
+  expect(
+    container.read(collaborationProvider).valueOrNull?.session?.partition,
+    pending.accountPartition,
+  );
+  expect(
+    controller.calls,
+    isEmpty,
+    reason: 'No accept, enrollment or new invite',
+  );
+  expect(controller.loginAttempts, isEmpty);
+  expect(controller.registeredUsername, isNull);
+  expect(tester.takeException(), isNull);
+}
+
 void main() {
   testWidgets(
     'pending email primary confirmation becomes verified without wizard reset',
     (tester) async {
       final controller = _Controller();
+      final pending = _existingInvitation();
+      controller.savedInvitation = pending;
       final reported = <AccountStatus?>[];
       await pumpPanel(
         tester,
@@ -70,6 +110,10 @@ void main() {
           onStatusChanged: reported.add,
         ),
       );
+      final originalCard = tester.element(find.byType(AccountEmailCard));
+      await ProviderScope.containerOf(
+        originalCard,
+      ).read(securePendingInvitationProvider.future);
       expect(
         find.widgetWithText(FilledButton, 'Potrdi e-pošto'),
         findsOneWidget,
@@ -86,6 +130,7 @@ void main() {
       expect(find.text('Potrdi e-pošto'), findsNothing);
       expect(reported.last?.emailVerified, isTrue);
       expect(controller.reads, 2);
+      _expectSameInvitationAndCard(tester, controller, pending, originalCard);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -93,11 +138,17 @@ void main() {
     'pending checks pause in background and resume fresh with same card',
     (tester) async {
       final controller = _Controller();
+      final pending = _existingInvitation();
+      controller.savedInvitation = pending;
       await pumpPanel(
         tester,
         controller,
         AccountEmailCard(session: sharingSession()),
       );
+      final originalCard = tester.element(find.byType(AccountEmailCard));
+      await ProviderScope.containerOf(
+        originalCard,
+      ).read(securePendingInvitationProvider.future);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump(const Duration(seconds: 40));
       expect(controller.reads, 1);
@@ -112,6 +163,7 @@ void main() {
       expect(find.text('Potrjen naslov'), findsOneWidget);
       await tester.pump(const Duration(seconds: 35));
       expect(controller.reads, 2);
+      _expectSameInvitationAndCard(tester, controller, pending, originalCard);
       await tester.pumpWidget(const SizedBox());
     },
   );

@@ -17,3 +17,14 @@ class SyntheticContentRouteGuard implements ContentRouteGuard {
     required Map<String, Object?> params,
   }) async {}
 }
+
+// Legacy-only fixtures have no encrypted dispatch or cursor transition.
+class SyntheticLegacyRouter implements CryptoDomainRouter {
+  @override
+  Future<Map<String, dynamic>> dispatch({
+    required DeviceSession session,
+    required String operation,
+    required Map<String, Object?> params,
+    required Set<String> protectedScopeIds,
+  }) async => throw StateError('Unexpected protected dispatch: $operation');
+}

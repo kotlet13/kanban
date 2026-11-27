@@ -73,6 +73,22 @@ class PortableBackupRepository {
     'other server attachments and complete server database',
     'other signed-out accounts',
   ];
+
+  Map<String, SharedScope> _resolvedBackupScopes(
+    List<Map<String, dynamic>> rows,
+  ) {
+    final scopes = {
+      for (final row in rows)
+        row['id'] as String: SharedScope.fromJson(
+          backupMap(jsonDecode(row['data'] as String)),
+        ),
+    };
+    return scopes.map(
+      (id, scope) =>
+          MapEntry(id, scope.resolveCachedParent(scopes[scope.parentSpaceId])),
+    );
+  }
+
   Future<String> _rightsStamp() async {
     final profile = database.personalProfile;
     final parts = <Object?>[
@@ -80,13 +96,13 @@ class PortableBackupRepository {
       profile?.partition,
     ];
     if (profile != null) {
-      for (final row in await database.rows(
+      final rows = await database.rows(
         'SELECT id,data,blocked,finance_policy,finance_blocked FROM scopes WHERE partition=? ORDER BY id',
         [profile.partition],
-      )) {
-        final scope = SharedScope.fromJson(
-          backupMap(jsonDecode(row['data'] as String)),
-        );
+      );
+      final scopes = _resolvedBackupScopes(rows);
+      for (final row in rows) {
+        final scope = scopes[row['id']]!;
         final policy = row['finance_policy'] == null
             ? const SharedFinancePolicy()
             : SharedFinancePolicy.fromJson(
@@ -214,10 +230,9 @@ class PortableBackupRepository {
           [profile.partition],
         );
         final allowed = <String>{}, financial = <String>{};
+        final scopes = _resolvedBackupScopes(scopeRows);
         for (final row in scopeRows) {
-          final scope = SharedScope.fromJson(
-            backupMap(jsonDecode(row['data'] as String)),
-          );
+          final scope = scopes[row['id']]!;
           if (scope.revoked ||
               scope.deleted ||
               !scope.canRead ||
@@ -999,15 +1014,17 @@ class PortableBackupRepository {
     final stamp = await _rightsStamp();
     final doc = await _restored(id, password),
         source = doc['source'] == null ? null : backupMap(doc['source']);
-    final scopes = {
-      for (final s in backupRows(doc, 'scopes'))
-        s['id']: SharedScope.fromJson(
-          backupMap(jsonDecode(s['data'] as String)),
-        ),
-    };
+    final scopeRows = backupRows(doc, 'scopes');
+    final scopes = _resolvedBackupScopes(scopeRows);
+    final blocked = await _unavailableBackupScopes(
+      scopeRows,
+      scopes,
+      source?['deviceId'] as String?,
+    );
     final items = <BackupRecoveryItem>[];
     for (final table in ['records', 'finance_records']) {
       for (final row in backupRows(doc, table)) {
+        if (blocked.contains(row['scope_id'])) continue;
         if (table == 'finance_records' &&
             (database.personalProfile?.partition != row['partition'] ||
                 await _knownFinanceDenied(
@@ -1041,6 +1058,7 @@ class PortableBackupRepository {
       }
     }
     for (final row in backupTableDrafts(doc)) {
+      if (blocked.contains(row['scopeId'])) continue;
       final draft = backupMap(row['draft']);
       items.add(
         BackupRecoveryItem(

@@ -50,6 +50,11 @@ class _Controller extends SharingUiController {
   Completer<void>? acceptGate;
   Completer<void>? clearGate;
   @override
+  Future<void> prepareAcceptedScope(String scopeId) async {
+    expect(scopeId, sharingScopeId);
+  }
+
+  @override
   Future<void> acceptInvitation(String token) async {
     await acceptGate?.future;
     await super.acceptInvitation(token);
@@ -90,8 +95,8 @@ class _Controller extends SharingUiController {
       recipientUsername: p.recipientUsername,
       recipientEmail: p.recipientEmail,
       inviterName: p.inviterName,
-      invitationId: p.invitationId,
-      role: SharedRole.viewer,
+      invitationId: encrypted ? 'accepted-ui-invitation' : p.invitationId,
+      role: SharedRole.member,
       expiresAt: p.expiresAt,
       registrationAllowed: p.registrationAllowed,
       contractVersion: encrypted ? 4 : 3,
@@ -146,11 +151,11 @@ class _UiInvites extends InviteCryptoRepository {
       'invitation': {
         'id': 'accepted-ui-invitation',
         'scopeId': sharingScopeId,
-        'role': 'viewer',
+        'role': 'member',
       },
       'creatorAuthorization': {
         'commandBase64':
-            'eyJhY2NvdW50SWQiOiIzMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJvcGVyYXRpb24iOiJjcnlwdG8yLmludml0YXRpb25zLmNyZWF0ZSIsInBheWxvYWQiOnsiZXhwaXJlc0F0Ijo0MDcwOTA4ODAwLCJpbnZpdGF0aW9uSWQiOiJhY2NlcHRlZC11aS1pbnZpdGF0aW9uIiwicmVjaXBpZW50Ijp7ImtpbmQiOiJ1c2VybmFtZSIsInZhbHVlIjoicmVjaXBpZW50In0sInJvbGUiOiJ2aWV3ZXIiLCJzY29wZUlkIjoiMTAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIn0sInZlcnNpb24iOjJ9',
+            'eyJhY2NvdW50SWQiOiIzMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJvcGVyYXRpb24iOiJjcnlwdG8yLmludml0YXRpb25zLmNyZWF0ZSIsInBheWxvYWQiOnsiZXhwaXJlc0F0Ijo0MDcwOTA4ODAwLCJpbnZpdGF0aW9uSWQiOiJhY2NlcHRlZC11aS1pbnZpdGF0aW9uIiwicmVjaXBpZW50Ijp7ImtpbmQiOiJ1c2VybmFtZSIsInZhbHVlIjoicmVjaXBpZW50In0sInJvbGUiOiJtZW1iZXIiLCJzY29wZUlkIjoiMTAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIn0sInZlcnNpb24iOjJ9',
       },
     },
     _UiDirectory(),

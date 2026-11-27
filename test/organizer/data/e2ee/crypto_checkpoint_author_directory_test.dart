@@ -30,6 +30,8 @@ class _Secure implements AccountCryptoStore {
 }
 
 class _Head implements VerifiedScopeHead {
+  @override
+  List<Map<String, dynamic>> get invitationPreauthorizations => const [];
   _Head(this.body, this.headHash);
   @override
   final Map<String, dynamic> body;

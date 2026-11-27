@@ -115,6 +115,10 @@ class _Invites extends Fake implements InviteCryptoRepository {
   final String changed;
   int trusted = 0;
   int admitted = 0, automaticAttempts = 0;
+  final automaticTargets =
+      <(String, String, InvitationAcceptanceNotification?)>[];
+  final recipientTargets = <(String, String, String?)>[];
+  final admittedInvitations = <VerifiedCryptoInvitation>[];
   Object? grantError;
   Completer<ForegroundInvitationApprovalResult>? automaticGate;
   bool Function()? foregroundGuard;
@@ -134,6 +138,7 @@ class _Invites extends Fake implements InviteCryptoRepository {
     required bool Function() isForegroundCurrent,
     InvitationAcceptanceNotification? expectedAcceptance,
   }) async {
+    automaticTargets.add((scopeId, invitationId, expectedAcceptance));
     foregroundGuard = isForegroundCurrent;
     final index = automaticAttempts++;
     final result = automaticGate != null
@@ -155,6 +160,7 @@ class _Invites extends Fake implements InviteCryptoRepository {
     String invitationId, {
     String? acceptanceProofHash,
   }) async {
+    recipientTargets.add((scopeId, invitationId, acceptanceProofHash));
     final h = hint();
     return VerifiedCryptoInvitation(
       {
@@ -166,7 +172,7 @@ class _Invites extends Fake implements InviteCryptoRepository {
           'commandBase64': base64Encode(
             CryptoJson.encode({
               'payload': {
-                'role': 'viewer',
+                'role': 'member',
                 'creatorProofHash': changed == 'creator'
                     ? hash('d')
                     : h.creatorProofHash,
@@ -195,6 +201,7 @@ class _Invites extends Fake implements InviteCryptoRepository {
     Future<void> Function(VerifiedCryptoInvitation)? beforeDisclosure,
     Future<void> Function()? freshDisclosureBoundary,
   }) async {
+    admittedInvitations.add(recipient);
     admitted++;
     if (grantError != null) throw grantError!;
   }
@@ -224,6 +231,29 @@ Future<void> _ownerPage(WidgetTester tester, _Invites invites) async {
     ),
   );
   await tester.pump();
+}
+
+void _expectSameApproval(_Invites invites) {
+  final original = hint();
+  expect(invites.automaticTargets, hasLength(2));
+  for (final (scopeId, invitationId, acceptance) in invites.automaticTargets) {
+    expect(scopeId, sharingScopeId);
+    expect(invitationId, inviteId);
+    expect(acceptance?.scopeId, original.scopeId);
+    expect(acceptance?.invitationId, original.invitationId);
+    expect(acceptance?.tokenHash, original.tokenHash);
+    expect(acceptance?.creatorProofHash, original.creatorProofHash);
+    expect(acceptance?.acceptanceProofHash, original.acceptanceProofHash);
+  }
+  expect(invites.recipientTargets, [
+    (sharingScopeId, inviteId, original.acceptanceProofHash),
+  ]);
+  expect(invites.admittedInvitations, hasLength(1));
+  expect(invites.admittedInvitations.single.invitation['id'], inviteId);
+  expect(
+    invites.admittedInvitations.single.invitation['scopeId'],
+    sharingScopeId,
+  );
 }
 
 void main() {
@@ -300,6 +330,13 @@ void main() {
         ];
       await _ownerPage(tester, invites);
       await tester.pumpAndSettle();
+      final originalPage = tester.element(find.byType(CryptoInvitationPage));
+      expect(invites.automaticAttempts, 1);
+      expect(invites.admitted, 0);
+      expect(
+        find.byKey(const ValueKey('crypto-invitation-confirm')),
+        findsOneWidget,
+      );
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('crypto-invitation-confirm')),
         160,
@@ -313,6 +350,12 @@ void main() {
       );
       expect(invites.admitted, 1);
       expect(invites.automaticAttempts, 2);
+      _expectSameApproval(invites);
+      expect(
+        tester.element(find.byType(CryptoInvitationPage)),
+        same(originalPage),
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -333,6 +376,13 @@ void main() {
         ];
       await _ownerPage(tester, invites);
       await tester.pumpAndSettle();
+      final originalPage = tester.element(find.byType(CryptoInvitationPage));
+      expect(invites.automaticAttempts, 1);
+      expect(invites.admitted, 0);
+      expect(
+        find.byKey(const ValueKey('crypto-invitation-confirm')),
+        findsOneWidget,
+      );
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('crypto-invitation-confirm')),
         160,
@@ -349,6 +399,16 @@ void main() {
         findsNothing,
       );
       expect(invites.automaticAttempts, 2);
+      _expectSameApproval(invites);
+      expect(
+        tester.element(find.byType(CryptoInvitationPage)),
+        same(originalPage),
+      );
+      expect(
+        find.byKey(const ValueKey('crypto-invitation-approved-close')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 

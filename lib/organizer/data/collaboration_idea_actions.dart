@@ -280,10 +280,10 @@ extension CollaborationIdeaActions on CollaborationRepository {
     String scopeId,
     String boardId,
   ) async {
-    final scope = state.scopes
-        .where((s) => s.id == scopeId && !s.revoked)
-        .firstOrNull;
-    if (scope == null || !state.localAccessAllowed) {
+    final scope = await _storedScope(partition, scopeId);
+    if (scope?.canRead != true ||
+        !state.localAccessAllowed ||
+        _session?.profile.partition != partition) {
       throw const CollaborationException('permission_revoked');
     }
     final row = await _record(partition, scopeId, boardId);
@@ -356,16 +356,10 @@ class SharedIdeaStorage extends IdeaStorage {
   Future<void> checkDurableAccess() async {
     _identity();
     final epoch = repository._epoch;
-    final rows = await database.rows(
-      'SELECT data FROM scopes WHERE partition=? AND id=?',
-      [partition, scopeId],
-    );
+    final scope = await repository._storedScope(partition, scopeId);
     repository._checkEpoch(epoch);
     _identity();
-    if (rows.isEmpty ||
-        SharedScope.fromJson(
-          CollaborationRepository._map(rows.single['data']),
-        ).revoked) {
+    if (scope?.canRead != true) {
       throw const CollaborationException('permission_revoked');
     }
   }

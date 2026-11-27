@@ -54,6 +54,12 @@ class _Head implements VerifiedScopeHead {
   @override
   final String scopeId, headHash;
   final String keyId, contentCommitment;
+  String role = 'owner';
+  @override
+  Map<String, dynamic> member(String account) => {
+    'accountId': account,
+    'role': role,
+  };
   @override
   Map<String, dynamic> get body => {
     'keyIds': {'content': keyId},
@@ -69,6 +75,11 @@ class _Access extends SessionCryptoAccess {
   _Access({required super.account, required this.head});
   final _Head head;
   int candidateCalls = 0, ancestorCalls = 0;
+  @override
+  Future<Map<String, dynamic>> verifiedScopeDescriptor(
+    String scopeId, {
+    bool online = false,
+  }) async => {'kind': 'household', 'accessPolicyVersion': 3};
   bool warmed = false, missingAncestor = false, changedHead = false;
   Future<void> Function()? onCandidate;
   @override
@@ -324,6 +335,18 @@ void main() {
           row.dispose();
         }
       }
+    },
+  );
+
+  test(
+    'retired reader cannot reopen a saved plaintext recovery preview',
+    () async {
+      f.access.head.role = 'viewer';
+      await expectLater(
+        f.manager.previewRotation(f.review),
+        pending('scope_read_forbidden'),
+      );
+      expect(f.access.ancestorCalls, 0);
     },
   );
 

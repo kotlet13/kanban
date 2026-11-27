@@ -20,6 +20,8 @@ import 'crypto_lifecycle_evidence.dart';
 import 'session_crypto_access.dart';
 import 'crypto_inherited_invitation_evidence.dart';
 import 'crypto_preauthorized_invitation.dart';
+import 'crypto_invitation_preauthorization_codec.dart'
+    show samePreauthorizationValue;
 
 class ScopeRotationReview {
   ScopeRotationReview(Map<String, dynamic> value)
@@ -100,6 +102,14 @@ class ScopeCryptoManager {
     }
   }
 
+  bool _retiredInvitationRole(Object? operation, Map payload) =>
+      const {
+        'crypto2.invitations.create',
+        'crypto2.invitations.resend',
+        'crypto2.invitations.accept',
+      }.contains(operation) &&
+      payload['role'] != 'member';
+
   Future<Map<String, dynamic>> _mutate(
     String operation,
     String scopeId,
@@ -164,7 +174,15 @@ class ScopeCryptoManager {
           'authorization': original,
         };
       }
-      return _send(scopeId, row['intent_id'] as String, original);
+      return _send(
+        scopeId,
+        row['intent_id'] as String,
+        original,
+        receiptOnly: row['state'] == 'retiredInvitation',
+      );
+    }
+    if (_retiredInvitationRole(operation, payload)) {
+      throw const CryptoAuthorityPending('invitation_invalid');
     }
     final requestId = fixedRequestId ?? crypto.randomId();
     final originDirectory =
@@ -313,9 +331,66 @@ class ScopeCryptoManager {
         r['status'] is int &&
         base64Encode(CryptoJson.encode(r['authorization'])) ==
             base64Encode(CryptoJson.encode(proof));
+    Future<Never> retireUnsentInvitation() async {
+      await account.store.database.execute(
+        "UPDATE crypto_membership_intents SET state='retiredInvitation' WHERE partition=? AND scope_id=? AND intent_id=? AND state='pending' AND authorization=?",
+        [account.store.partition, scopeId, requestId, CryptoJson.encode(proof)],
+      );
+      throw const CryptoAuthorityPending('invitation_invalid');
+    }
+
     if (!exact(receipt)) {
       if (receipt['outcome'] != 'unknown') {
         throw const FormatException('scope_receipt_substitution');
+      }
+      if (_retiredInvitationRole(c['operation'], c['payload'] as Map)) {
+        if (c['payload']['role'] != 'viewer') {
+          throw const FormatException('invitation_role');
+        }
+        return retireUnsentInvitation();
+      }
+      if (c['operation'] == 'crypto2.invitations.publishPreauthorization') {
+        // Publication carries only a head hash. Recover the immutable role
+        // from the matching Send before delivering an unresolved publication.
+        final invitationId = c['payload']['invitationId'];
+        final sources = await account.store.database.rows(
+          r'''SELECT i.authorization FROM crypto_invitation_drafts d
+              JOIN crypto_membership_action_keys a ON a.partition=d.partition
+                AND a.scope_id=? AND a.action_key='invite:' || d.action_id
+              JOIN crypto_membership_intents i ON i.partition=a.partition
+                AND i.scope_id=a.scope_id AND i.intent_id=a.request_id
+              WHERE d.partition=? AND json_extract(d.payload,'$.payload.invitationId')=?
+                AND i.state='confirmed' ''',
+          [scopeId, account.store.partition, invitationId],
+        );
+        if (sources.length != 1) {
+          throw const CryptoAuthorityPending('invitation_proof_pending');
+        }
+        final sourceProof =
+            CryptoJson.decode(
+                  Uint8List.fromList(
+                    (sources.single['authorization'] as List).cast<int>(),
+                  ),
+                )
+                as Map;
+        final source =
+            CryptoJson.decode(cryptoBase64(sourceProof['commandBase64']))
+                as Map;
+        final authorized = source['payload'] as Map;
+        if (!const {
+              'crypto2.invitations.create',
+              'crypto2.invitations.resend',
+            }.contains(source['operation']) ||
+            source['accountId'] != account.directory.accountId ||
+            source['serverId'] != account.directory.session.profile.serverId ||
+            authorized['scopeId'] != scopeId ||
+            authorized['invitationId'] != invitationId ||
+            !const {'member', 'viewer'}.contains(authorized['role']) ||
+            authorized['preauthorization']?['member']?['role'] !=
+                authorized['role']) {
+          throw const FormatException('invitation_publication_binding');
+        }
+        if (authorized['role'] != 'member') return retireUnsentInvitation();
       }
       if (receiptOnly) {
         throw const CryptoAuthorityPending('scope_receipt_pending');
@@ -358,7 +433,7 @@ class ScopeCryptoManager {
       throw const CryptoAuthorityPending('scope_reauthorization_required');
     }
     await account.store.database.execute(
-      "UPDATE crypto_membership_intents SET state='confirmed',payload=? WHERE partition=? AND scope_id=? AND intent_id=? AND state='pending'",
+      "UPDATE crypto_membership_intents SET state='confirmed',payload=? WHERE partition=? AND scope_id=? AND intent_id=? AND state IN ('pending','retiredInvitation')",
       [
         Uint8List.fromList(
           utf8.encode(
@@ -456,7 +531,11 @@ class ScopeCryptoManager {
                 Uint8List.fromList((row['authorization'] as List).cast<int>()),
               )
               as Map<String, dynamic>;
-      await _send(scopeId, row['intent_id'] as String, proof);
+      try {
+        await _send(scopeId, row['intent_id'] as String, proof);
+      } on CryptoAuthorityPending catch (error) {
+        if (error.reason != 'invitation_invalid') rethrow;
+      }
     }
   });
 
@@ -662,6 +741,17 @@ class ScopeCryptoManager {
     if (existing.isEmpty) {
       throw const CryptoAuthorityPending('scope_discovery_pending');
     }
+    // Only a migrated organization project can have a leadership-based reader.
+    // Native origins use policy 3 (personal spaces use policy 1).
+    void checkInitialMembers(Iterable<Map> roster) {
+      if ((existing.single['cryptoOrigin'] == true ||
+              existing.single['kind'] != 'project') &&
+          roster.any((member) => member['role'] == 'viewer')) {
+        throw const CryptoAuthorityPending('scope_rotation_required');
+      }
+    }
+
+    checkInitialMembers(members);
     final local = await account.store.database.rows(
       "SELECT intent_id,payload FROM crypto_membership_intents WHERE partition=? AND scope_id=? AND state=? ORDER BY rowid DESC LIMIT 1",
       [account.store.partition, scopeId, draftState],
@@ -673,6 +763,7 @@ class ScopeCryptoManager {
           jsonDecode(utf8.decode((local.single['payload'] as List).cast<int>()))
               as Map;
       body = Map<String, dynamic>.from(draft['body'] as Map);
+      checkInitialMembers((body['members'] as List).cast<Map>());
       headHash = draft['headHash'];
       if (body['accessRevision'] != accessRevision) {
         throw const CryptoAuthorityPending(
@@ -1067,6 +1158,59 @@ class ScopeCryptoManager {
     }
   }
 
+  Future<void> _guardReviewReader(VerifiedScopeHead source) async {
+    final id = access.account.directory.accountId;
+    if (source.member(id)['role'] == 'viewer' &&
+        !await access.hasProjectLeadership(source, id)) {
+      throw const CryptoAuthorityPending('scope_read_forbidden');
+    }
+  }
+
+  /// The previous signed roster is immutable. A new epoch drops direct readers
+  /// and preserves project access independently granted by the signed parent.
+  Future<List<Map<String, dynamic>>> membersAfterReaderRetirement(
+    VerifiedScopeHead source,
+  ) async {
+    final kept = <Map<String, dynamic>>[];
+    for (final member in source.members) {
+      if (member['role'] != 'viewer' ||
+          await access.hasProjectLeadership(
+            source,
+            member['accountId'] as String,
+          )) {
+        kept.add(member);
+      }
+    }
+    return kept;
+  }
+
+  Future<void> retireReadersBeforeInvitation(
+    String scopeId,
+  ) => _exclusive('retireReaders:$scopeId', () async {
+    final head = await access.currentHead(scopeId, online: true);
+    if (!head.members.any((m) => m['role'] == 'viewer')) return;
+    if (head.member(access.account.directory.accountId)['manageKeys'] != true) {
+      throw const CryptoAuthorityPending('scope_management_required');
+    }
+    final kept = await membersAfterReaderRetirement(head);
+    if (kept.length == head.members.length) return;
+    final previous = await pendingRotationReviews(scopeId);
+    final review =
+        previous
+            .where(
+              (r) =>
+                  r.sourceHeadHash == head.headHash &&
+                  r.value['retireReaders'] == true,
+            )
+            .firstOrNull ??
+        await _reviewRotation(scopeId, retireReaders: true);
+    if (review.sourceHeadHash != head.headHash ||
+        review.historyBasis != 'verifiedCheckpoint') {
+      throw const CryptoAuthorityPending('scope_review_confirmation_required');
+    }
+    await confirmRotation(review, acceptedCandidateHistory: false);
+  });
+
   /// Review a complete encrypted inventory before changing an existing scope.
   /// Emergency recovery deliberately labels this as an accepted candidate,
   /// because a file proves identity rather than when old records were signed.
@@ -1077,10 +1221,29 @@ class ScopeCryptoManager {
     VerifiedInheritedInvitationAdmission? inheritedInvitationAdmission,
     VerifiedPreauthorizedInvitationAdmission? preauthorizedInvitationAdmission,
     String? fixedReviewId,
+  }) => _reviewRotation(
+    scopeId,
+    recoveryFile: recoveryFile,
+    financeOnly: financeOnly,
+    inheritedInvitationAdmission: inheritedInvitationAdmission,
+    preauthorizedInvitationAdmission: preauthorizedInvitationAdmission,
+    fixedReviewId: fixedReviewId,
+  );
+
+  Future<ScopeRotationReview> _reviewRotation(
+    String scopeId, {
+    bool retireReaders = false,
+    Uint8List? recoveryFile,
+    bool financeOnly = false,
+    VerifiedInheritedInvitationAdmission? inheritedInvitationAdmission,
+    VerifiedPreauthorizedInvitationAdmission? preauthorizedInvitationAdmission,
+    String? fixedReviewId,
   }) => _exclusive(scopeId, () async {
     final account = access.account, crypto = account.directory.reducer.crypto;
     await account.directory.requireFresh();
     final source = await access.recoveryCandidateHead(scopeId);
+    await _guardReviewReader(source);
+    final ownMember = source.member(account.directory.accountId);
     if (fixedReviewId != null) {
       final retained = await account.store.database.rows(
         "SELECT payload FROM crypto_membership_intents WHERE partition=? AND scope_id=? AND intent_id=? AND state='scopeRotationReview'",
@@ -1113,17 +1276,26 @@ class ScopeCryptoManager {
       source: source,
     );
     await preauthorizedInvitationAdmission?.revalidate(source);
-    final transportAccessRevision = preauthorizedInvitationAdmission != null
-        ? (await _catalogScope(scopeId))['expectedAccessRevision'] as int
-        : inheritedInvitationAdmission == null
-        ? source.accessRevision
-        : inheritedInvitationAdmission.liveAccess['expectedAccessRevision']
+    // Removing a parent grant may already have advanced a child's live SQL
+    // access revision while its old signed head still awaits rotation. Reads
+    // use the current transport revision; record proofs retain their original
+    // head and revision and are verified against that signed history below.
+    var transportAccessRevision = source.accessRevision;
+    if (preauthorizedInvitationAdmission != null ||
+        inheritedInvitationAdmission == null &&
+            source.members.any((m) => m['role'] == 'viewer')) {
+      final current = await _catalogScope(scopeId);
+      if (current['headHash'] != source.headHash) {
+        throw const CryptoAuthorityPending('scope_review_changed');
+      }
+      transportAccessRevision = current['expectedAccessRevision'] as int;
+    } else if (inheritedInvitationAdmission != null) {
+      transportAccessRevision =
+          inheritedInvitationAdmission.liveAccess['expectedAccessRevision']
               as int;
-    if ((!financeOnly &&
-            source.member(account.directory.accountId)['manageKeys'] != true) ||
-        (financeOnly &&
-            source.member(account.directory.accountId)['financeRole'] ==
-                'none')) {
+    }
+    if ((!financeOnly && ownMember['manageKeys'] != true) ||
+        (financeOnly && ownMember['financeRole'] == 'none')) {
       throw const CryptoAuthorityPending('scope_management_forbidden');
     }
     if (recoveryFile != null) {
@@ -1335,6 +1507,7 @@ class ScopeCryptoManager {
     }
     final value = {
       'reviewId': id,
+      if (retireReaders) 'retireReaders': true,
       'scopeId': scopeId,
       'sourceHeadHash': source.headHash,
       'previousLifecycleHash': (await CryptoLifecycleEvidence(access)
@@ -1393,6 +1566,7 @@ class ScopeCryptoManager {
     // Reauthenticate the exact saved candidate and its ancestry before opening
     // its existing keys. This grants no write authority and accepts no history.
     final source = await access.recoveryCandidateHead(review.scopeId);
+    await _guardReviewReader(source);
     if (source.headHash != review.sourceHeadHash) {
       throw const CryptoAuthorityPending('scope_review_changed');
     }
@@ -1470,8 +1644,10 @@ class ScopeCryptoManager {
     final account = access.account, crypto = account.directory.reducer.crypto;
     final author = await account.directory.requireFresh();
     final source = await access.recoveryCandidateHead(review.scopeId);
+    await _guardReviewReader(source);
     if (preauthorizedInvitationAdmission != null) {
-      if (review.historyBasis != 'verifiedCheckpoint' ||
+      if (!identical(preauthorizedInvitationAdmission.access, access) ||
+          review.historyBasis != 'verifiedCheckpoint' ||
           inheritedInvitationAdmission != null ||
           accessIntentProof != null ||
           accessConsentBuilder != null ||
@@ -1505,9 +1681,68 @@ class ScopeCryptoManager {
       await _requireReviewPolicyProjection(review.scopeId, review.id);
     }
     final catalog = await _catalogScope(review.scopeId);
+    final retained = await membersAfterReaderRetirement(source);
+    final retired = source.members
+        .where(
+          (m) =>
+              m['role'] == 'viewer' &&
+              !retained.any((kept) => kept['accountId'] == m['accountId']),
+        )
+        .map((m) => m['accountId'])
+        .toSet();
+    final catalogMembers = (catalog['members'] as List)
+        .cast<Map<String, dynamic>>();
+    final catalogAccounts = catalogMembers.map((m) => m['accountId']).toSet();
+    final childPreauthorization =
+        preauthorizedInvitationAdmission != null &&
+        preauthorizedInvitationAdmission.invitationScopeId != source.scopeId;
+    final parentAdmission =
+        inheritedInvitationAdmission?.member ??
+        (childPreauthorization
+            ? preauthorizedInvitationAdmission.member
+            : null);
+    final requested = members ?? retained;
+    if (preauthorizedInvitationAdmission != null) {
+      final target = preauthorizedInvitationAdmission.recipientAccountId;
+      final expected =
+          [
+            for (final m in source.members)
+              if (m['accountId'] != target) m,
+            preauthorizedInvitationAdmission.member,
+          ]..sort(
+            (a, b) =>
+                (a['accountId'] as String).compareTo(b['accountId'] as String),
+          );
+      if (!samePreauthorizationValue(requested, expected)) {
+        throw const CryptoAuthorityPending(
+          'crypto_invitation_preauthorization_changed',
+        );
+      }
+    }
+    final eligible = [
+      for (final m in requested)
+        if (!(parentAdmission != null &&
+            m['role'] == 'viewer' &&
+            retired.contains(m['accountId']) &&
+            !catalogAccounts.contains(m['accountId'])))
+          m,
+    ];
+    for (final member in eligible) {
+      final id = member['accountId'];
+      if (retired.contains(id)) {
+        if (!_matchesParentMemberAdmission(member, parentAdmission)) {
+          throw const CryptoAuthorityPending('scope_rotation_required');
+        }
+      } else if (member['role'] == 'viewer' &&
+          !retained.any((m) => m['accountId'] == id && m['role'] == 'viewer')) {
+        throw const CryptoAuthorityPending('scope_rotation_required');
+      }
+    }
+    final eligibleIds = eligible.map((m) => m['accountId']).toSet();
+    final removedReader = retired.any((id) => !eligibleIds.contains(id));
     // New transitions follow the existing server membership admission limit.
     // The historical codec still accepts previously signed larger heads.
-    if ((members ?? source.members).length > 100) {
+    if (eligible.length > 100) {
       throw const FormatException('scope_members_limit');
     }
     if (inheritedInvitationAdmission != null) {
@@ -1520,12 +1755,12 @@ class ScopeCryptoManager {
       await inheritedInvitationAdmission.revalidate(
         access: access,
         source: source,
-        proposedMembers: members ?? source.members,
+        proposedMembers: eligible,
       );
     }
     final normalized = <Map<String, dynamic>>[];
     final memberDirectories = <String, VerifiedAccountDirectory>{};
-    for (final member in members ?? source.members) {
+    for (final member in eligible) {
       final isJoining = !source.members.any(
         (m) => m['accountId'] == member['accountId'],
       );
@@ -1590,7 +1825,10 @@ class ScopeCryptoManager {
         accessConsent?['expectedAccessRevision'] ??
         catalog['expectedAccessRevision'];
     final accessBasis = accessConsent?['accessBasis'] ?? catalog['accessBasis'];
-    final resultingAccessRevision = accessConsent?['resultingAccessRevision'];
+    final resultingAccessRevision =
+        accessConsent?['resultingAccessRevision'] ??
+        (expectedAccessRevision as int) +
+            (removedReader || !_sameRoster(normalized, catalogMembers) ? 1 : 0);
     if (accessConsent != null &&
         (expectedAccessRevision != catalog['expectedAccessRevision'] ||
             base64Encode(CryptoJson.encode(accessBasis)) !=
@@ -1661,6 +1899,7 @@ class ScopeCryptoManager {
           base64Encode(CryptoJson.encode(body['accessIntentProof'])) !=
               base64Encode(CryptoJson.encode(accessIntentProof)) ||
           body['expectedAccessRevision'] != expectedAccessRevision ||
+          body['accessRevision'] != resultingAccessRevision ||
           base64Encode(CryptoJson.encode(body['accessBasis'])) !=
               base64Encode(CryptoJson.encode(accessBasis))) {
         throw const CryptoAuthorityPending(
@@ -1681,6 +1920,7 @@ class ScopeCryptoManager {
         originalAuthor,
         ownerAcceptanceProof,
         inheritedInvitationAdmission: inheritedInvitationAdmission,
+        preauthorizedInvitationAdmission: preauthorizedInvitationAdmission,
         beforeDisclosure: beforeDisclosure,
         freshDisclosureBoundary: freshDisclosureBoundary,
       );
@@ -1716,15 +1956,7 @@ class ScopeCryptoManager {
         'financePolicyIntentProof': financePolicyIntentProof,
         'accessIntentProof': accessIntentProof,
         'previousHeadHash': source.headHash,
-        'accessRevision':
-            resultingAccessRevision ??
-            (catalog['expectedAccessRevision'] as int) +
-                (_sameRoster(
-                      normalized,
-                      (catalog['members'] as List).cast<Map<String, dynamic>>(),
-                    )
-                    ? 0
-                    : 1),
+        'accessRevision': resultingAccessRevision,
         'expectedAccessRevision': expectedAccessRevision,
         'accessBasis': accessBasis,
         'authorDirectoryHeadHash': author.headHash,
@@ -1854,6 +2086,7 @@ class ScopeCryptoManager {
         author,
         ownerAcceptanceProof,
         inheritedInvitationAdmission: inheritedInvitationAdmission,
+        preauthorizedInvitationAdmission: preauthorizedInvitationAdmission,
         beforeDisclosure: beforeDisclosure,
         freshDisclosureBoundary: freshDisclosureBoundary,
       );
@@ -1916,6 +2149,16 @@ class ScopeCryptoManager {
     return true;
   }
 
+  bool _matchesParentMemberAdmission(Map member, Map? admission) =>
+      admission != null &&
+      admission['accountId'] == member['accountId'] &&
+      admission['role'] == 'member' &&
+      [
+        'role',
+        'financeRole',
+        'manageKeys',
+      ].every((field) => member[field] == admission[field]);
+
   Future<VerifiedScopeHead> _publishRotation(
     ScopeRotationReview review,
     Map<String, dynamic> body,
@@ -1924,12 +2167,14 @@ class ScopeCryptoManager {
     VerifiedAccountDirectory author,
     Map<String, dynamic>? ownerAcceptanceProof, {
     VerifiedInheritedInvitationAdmission? inheritedInvitationAdmission,
+    VerifiedPreauthorizedInvitationAdmission? preauthorizedInvitationAdmission,
     Future<void> Function()? beforeDisclosure,
     Future<void> Function()? freshDisclosureBoundary,
   }) async {
     final account = access.account;
     Future<void> validateInherited() async {
       await beforeDisclosure?.call();
+      await preauthorizedInvitationAdmission?.revalidate(source);
       await inheritedInvitationAdmission?.revalidate(
         access: access,
         source: source,
@@ -1937,6 +2182,37 @@ class ScopeCryptoManager {
       );
     }
 
+    final parentGrant =
+        inheritedInvitationAdmission?.member ??
+        (preauthorizedInvitationAdmission != null &&
+                preauthorizedInvitationAdmission.invitationScopeId !=
+                    source.scopeId
+            ? preauthorizedInvitationAdmission.member
+            : null);
+    for (final previous in source.members.where((m) => m['role'] == 'viewer')) {
+      final id = previous['accountId'] as String;
+      final replacement = (body['members'] as List)
+          .where((m) => m['accountId'] == id)
+          .firstOrNull;
+      if (replacement != null &&
+          replacement['role'] != 'viewer' &&
+          !_matchesParentMemberAdmission(replacement as Map, parentGrant) &&
+          !await access.hasProjectLeadership(source, id)) {
+        throw const CryptoAuthorityPending('scope_rotation_required');
+      }
+    }
+    for (final member in (body['members'] as List).where(
+      (m) => m['role'] == 'viewer',
+    )) {
+      final id = member['accountId'] as String;
+      if (!source.members.any(
+            (previous) =>
+                previous['accountId'] == id && previous['role'] == 'viewer',
+          ) ||
+          !await access.hasProjectLeadership(source, id)) {
+        throw const CryptoAuthorityPending('scope_rotation_required');
+      }
+    }
     await validateInherited();
     if ((body['members'] as List).any((m) => m['financeRole'] != 'none') &&
         body['keyCommitments']['finance'] == null) {

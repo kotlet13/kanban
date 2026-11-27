@@ -100,34 +100,54 @@ extension PortableBackupLocalRecovery on PortableBackupRepository {
     }
   }
 
-  Future<bool> _offlineScopeDenied(
-    String partition,
-    String id, {
-    String? sourceDeviceId,
+  Future<Set<String>> _unavailableBackupScopes(
+    List<Map<String, dynamic>> rows,
+    Map<String, SharedScope> saved,
+    String? sourceDeviceId, {
+    bool copyingToLocal = false,
   }) async {
-    final current = database.personalProfile;
-    final deviceId = current?.partition == partition
-        ? current!.deviceId
+    if (rows.isEmpty) return {};
+    final partition = rows.first['partition'] as String;
+    final profile = database.personalProfile;
+    final deviceId = profile?.partition == partition
+        ? profile!.deviceId
         : sourceDeviceId;
-    if ((await database.rows(
+    final sessionMarkers = await database.rows(
       'SELECT name,value FROM local_meta WHERE name=? OR name=?',
       ['deleted_account:$partition', 'invalid_session:$partition:$deviceId'],
-    )).any(
+    );
+    if (sessionMarkers.any(
       (r) =>
           (r['name'] as String).startsWith('deleted_account:') ||
           r['value'] == 'device_revoked',
     )) {
-      return true;
+      return saved.keys.toSet();
     }
-    final rows = await database.rows(
-      'SELECT data,blocked FROM scopes WHERE partition=? AND id=?',
-      [partition, id],
+    final currentRows = await database.rows(
+      'SELECT id,data,blocked FROM scopes WHERE partition=?',
+      [partition],
     );
-    return rows.isNotEmpty &&
-        (rows.single['blocked'] == 1 ||
-            SharedScope.fromJson(
-              backupMap(jsonDecode(rows.single['data'] as String)),
-            ).revoked);
+    final current = _resolvedBackupScopes(currentRows);
+    final blocked = {
+      for (final row in currentRows)
+        if (copyingToLocal && row['blocked'] == 1) row['id'] as String,
+    };
+    for (final row in rows) {
+      final scope = saved[row['id']]!;
+      // A restored backup can be the only source on a new device. Once a
+      // current parent is known, its revocation also applies to a missing child.
+      final known =
+          current[scope.id] ??
+          (current.containsKey(scope.parentSpaceId)
+              ? scope.resolveCachedParent(current[scope.parentSpaceId])
+              : scope);
+      if (copyingToLocal && row['blocked'] == 1 ||
+          !scope.canRead ||
+          !known.canRead) {
+        blocked.add(scope.id);
+      }
+    }
+    return blocked.intersection(saved.keys.toSet());
   }
 
   Future<bool> _offlineFinanceDenied(Map<String, dynamic> scopeRow) async {
@@ -154,30 +174,21 @@ extension PortableBackupLocalRecovery on PortableBackupRepository {
             ? <String, dynamic>{}
             : backupMap(doc['source']);
     final rows = backupRows(doc, 'scopes');
-    final blocked = <String>[];
+    final allScopes = _resolvedBackupScopes(rows);
+    final blocked = (await _unavailableBackupScopes(
+      rows,
+      allScopes,
+      source['deviceId'] as String?,
+      copyingToLocal: true,
+    )).toList()..sort();
     var financeUnavailable = false;
     for (final row in rows) {
       financeUnavailable =
           await _offlineFinanceDenied(row) || financeUnavailable;
-      final scope = SharedScope.fromJson(
-        backupMap(jsonDecode(row['data'] as String)),
-      );
-      if (scope.revoked ||
-          row['blocked'] == 1 ||
-          await _offlineScopeDenied(
-            row['partition'] as String,
-            scope.id,
-            sourceDeviceId: source['deviceId'] as String?,
-          )) {
-        blocked.add(scope.id);
-      }
     }
-    final available = rows.where((r) => !blocked.contains(r['id'])).toList();
     final scopes = {
-      for (final row in available)
-        row['id'] as String: SharedScope.fromJson(
-          backupMap(jsonDecode(row['data'] as String)),
-        ),
+      for (final scope in allScopes.values)
+        if (!blocked.contains(scope.id)) scope.id: scope,
     };
     final items = <OfflineSpaceRecoveryItem>[];
     for (final scope in scopes.values) {
@@ -295,8 +306,9 @@ extension PortableBackupLocalRecovery on PortableBackupRepository {
         final scopeRows = backupRows(doc, 'scopes')
             .where(
               (r) =>
-                  r['id'] == item.scopeId ||
-                  scopes[r['id']]?.parentSpaceId == item.scopeId,
+                  !preview.blockedScopeIds.contains(r['id']) &&
+                  (r['id'] == item.scopeId ||
+                      scopes[r['id']]?.parentSpaceId == item.scopeId),
             )
             .toList();
         for (final row in scopeRows) {

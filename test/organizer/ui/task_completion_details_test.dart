@@ -27,7 +27,11 @@ CollaborationState taskState({
   bool archivedParent = false,
 }) => CollaborationState(
   session: sharingSession(second: secondAccount),
-  scopes: [sharingScope(role: role)],
+  scopes: [
+    role == SharedRole.viewer
+        ? sharingLeadershipProject()
+        : sharingScope(role: role),
+  ],
   data: {
     sharingScopeId: SharedScopeData(
       projects: [
@@ -248,7 +252,7 @@ void main() {
   );
   for (final archived in [false, true]) {
     testWidgets(
-      'readonly viewer/archived-parent=$archived task cannot complete or open an editor',
+      'read-only project leadership/archived-parent=$archived task cannot complete or open an editor',
       (tester) async {
         final controller = TaskController(
           role: archived ? SharedRole.member : SharedRole.viewer,

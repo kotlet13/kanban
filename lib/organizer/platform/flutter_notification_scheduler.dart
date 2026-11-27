@@ -1,6 +1,4 @@
 import 'dart:convert';
-import 'dart:ui' show Locale;
-import '../../l10n/app_localizations.dart';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
@@ -10,6 +8,7 @@ import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'local_notification_scheduler.dart';
+import 'reminder_notice_copy.dart';
 
 class FlutterNotificationScheduler implements LocalNotificationScheduler {
   FlutterNotificationScheduler({FlutterLocalNotificationsPlugin? plugin})
@@ -152,13 +151,11 @@ class FlutterNotificationScheduler implements LocalNotificationScheduler {
         : (await Sha256().hash(
             utf8.encode('${target.serverId}:${target.accountId}'),
           )).bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
-    final generic = lookupAppLocalizations(
-      Locale(request.languageCode == 'en' ? 'en' : 'sl'),
-    ).notificationPrivateReminder;
+    final copy = ReminderNoticeCopy(request.languageCode);
     await _plugin.zonedSchedule(
       id: id,
-      title: 'Jivie',
-      body: generic,
+      title: copy.title(ReminderNoticeCopy.kindForPlan(request.plan)),
+      body: copy.body,
       scheduledDate: tz.TZDateTime.from(
         request.plan.scheduledAt.toUtc(),
         tz.local,

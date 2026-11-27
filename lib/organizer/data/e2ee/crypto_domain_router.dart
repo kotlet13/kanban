@@ -277,6 +277,7 @@ Future<Map<String, dynamic>?> routeProtectedCryptoDomain({
     if (contentGuard == null) {
       throw const CollaborationException('crypto_reconciliation_required');
     }
+    _requireLegacyGardenContract(params);
     await contentGuard.authorizeLegacy(
       session: session,
       operation: operation,
@@ -315,6 +316,7 @@ Future<Map<String, dynamic>?> routeProtectedCryptoDomain({
     if (contentGuard == null) {
       throw const CollaborationException('crypto_reconciliation_required');
     }
+    _requireLegacyGardenContract(params);
     await contentGuard.authorizeLegacy(
       session: session,
       operation: operation,
@@ -334,4 +336,18 @@ Future<Map<String, dynamic>?> routeProtectedCryptoDomain({
   );
   checkCurrent();
   return result;
+}
+
+/// A restored/queued v4 garden must never fall back to the legacy plaintext
+/// transport even if its encrypted routing evidence is no longer available.
+void _requireLegacyGardenContract(Map<String, Object?> params) {
+  final operation = params['operation'];
+  if (operation is Map && operation['type'] == 'garden') {
+    final payload = operation['payload'];
+    if (payload is Map &&
+        payload['version'] is int &&
+        (payload['version'] as int) >= 4) {
+      throw const CollaborationException('client_upgrade_required');
+    }
+  }
 }

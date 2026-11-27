@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,7 @@ import 'package:kanban/organizer/data/e2ee/account_crypto_v2_workflow.dart';
 import 'package:kanban/organizer/data/e2ee/account_directory_repository.dart';
 import 'package:kanban/organizer/data/e2ee/account_directory_v2.dart';
 import 'package:kanban/organizer/data/e2ee/crypto_business_router.dart';
+import 'package:kanban/organizer/data/e2ee/scope_crypto_manager.dart';
 import 'package:kanban/organizer/data/e2ee/crypto_codec.dart';
 import 'package:kanban/organizer/data/e2ee/crypto_domain_router.dart';
 import 'package:kanban/organizer/data/e2ee/crypto_identity_store.dart';
@@ -45,7 +47,18 @@ class _Own implements VerifiedAccountDirectory {
 }
 
 class _Head implements VerifiedScopeHead {
-  _Head(this.scopeId, this.account, this.role);
+  _Head(
+    this.scopeId,
+    this.account,
+    this.role, {
+    this.basis = const [],
+    this.others = const [],
+    this.intents = const [],
+    this.conditions = const [],
+  });
+  final List<Map<String, dynamic>> basis, others, intents, conditions;
+  @override
+  List<Map<String, dynamic>> get members => [member(account), ...others];
   @override
   final String scopeId;
   final String account, role;
@@ -57,6 +70,9 @@ class _Head implements VerifiedScopeHead {
   int get accessRevision => 2;
   @override
   Map<String, dynamic> get body => {
+    'accessBasis': basis,
+    'membershipIntents': intents,
+    'invitationPreauthorizations': conditions,
     'initialLifecycleHash': '1' * 64,
     'previousHeadHash': '0' * 64,
     'previousLifecycleHash': null,
@@ -94,7 +110,12 @@ class _Transport implements CollaborationTransport {
       final ids = f.descriptors.keys.toList()..sort();
       return {
         'scopes': [
-          for (final id in ids) {'id': id},
+          for (final id in ids)
+            {
+              'id': id,
+              'kind': f.descriptors[id]!['kind'],
+              'cryptoOrigin': f.nativeOrigin,
+            },
         ],
         'hasMore': false,
       };
@@ -164,7 +185,15 @@ class _Access extends SessionCryptoAccess {
     if (f.revoked.contains(scope)) {
       throw const CollaborationApiException('permission_revoked');
     }
-    return _Head(scope, f.session.profile.accountId, f.roles[scope] ?? 'owner');
+    return _Head(
+      scope,
+      f.session.profile.accountId,
+      f.roles[scope] ?? 'owner',
+      basis: f.bases[scope] ?? const [],
+      others: f.others[scope] ?? const [],
+      intents: f.intents[scope] ?? const [],
+      conditions: f.conditions[scope] ?? const [],
+    );
   }
 
   @override
@@ -207,7 +236,12 @@ class _Fixture {
       task = crypto.randomId();
   final descriptors = <String, Map<String, dynamic>>{};
   final roles = <String, String>{};
+  final bases = <String, List<Map<String, dynamic>>>{},
+      others = <String, List<Map<String, dynamic>>>{};
+  final intents = <String, List<Map<String, dynamic>>>{};
+  final conditions = <String, List<Map<String, dynamic>>>{};
   final revoked = <String>{};
+  bool nativeOrigin = false;
   late DeviceSession session;
   late AccountCryptoV2Workflow account;
   late _Transport transport;
@@ -252,7 +286,7 @@ class _Fixture {
             id: id,
             name: 'Cached',
             kind: SharedScopeKind.household,
-            role: SharedRole.viewer,
+            role: SharedRole.member,
           ).toJson(),
         ),
       ]);
@@ -307,6 +341,233 @@ void main() {
     await f.initialize();
     return f;
   }
+
+  test(
+    'direct project re-invitation releases a previous parent dependency',
+    () async {
+      final f = await setup();
+      f.descriptors[f.target] = {
+        'kind': 'project',
+        'accessPolicyVersion': 3,
+        'parentScopeToken': await CryptoLifecycleEvidence(
+          f.access,
+        ).parentToken(f.target, f.parent),
+      };
+      await f.cache({
+        'kind': 'project',
+        'accessPolicyVersion': 3,
+        'accessSource': 'spaceMembership',
+        'parentScopeId': f.parent,
+        'parentScopeKind': 'household',
+      });
+      Future<String?> source() async =>
+          ((await f.read())?['scopes'] as List?)?.single['accessSource']
+              as String?;
+      expect(await source(), 'spaceMembership');
+      f.intents[f.target] = [
+        {
+          'accountId': f.session.profile.accountId,
+          'invitationId': crypto.randomId(),
+          'acceptanceProofHash': 'c' * 64,
+        },
+      ];
+      expect(await source(), 'direct');
+    },
+  );
+
+  test(
+    'preparing a direct project invitation cannot detach inherited access before confirmed consent',
+    () async {
+      final f = await setup();
+      f.descriptors[f.target] = {
+        'kind': 'project',
+        'accessPolicyVersion': 3,
+        'parentScopeToken': await CryptoLifecycleEvidence(
+          f.access,
+        ).parentToken(f.target, f.parent),
+      };
+      await f.cache({
+        'kind': 'project',
+        'accessPolicyVersion': 3,
+        'accessSource': 'spaceMembership',
+        'parentScopeId': f.parent,
+        'parentScopeKind': 'household',
+      });
+      final invite = crypto.randomId(),
+          proof = Uint8List.fromList(utf8.encode('synthetic verified anchor'));
+      f.conditions[f.target] = [
+        {
+          'accountId': f.session.profile.accountId,
+          'invitationId': invite,
+          'invitationScopeId': f.target,
+          'preauthorizationProofHash': await cryptoSha256(proof),
+        },
+      ];
+      Future<String?> source() async =>
+          ((await f.read())?['scopes'] as List?)?.single['accessSource']
+              as String?;
+      await f.db.execute(
+        'INSERT INTO crypto_membership_intents VALUES(?,?,?,?,?,?)',
+        [f.p, f.target, invite, 'invitationPendingAnchor', proof, proof],
+      );
+      expect(await source(), 'spaceMembership');
+      await f.db.execute(
+        "UPDATE crypto_membership_intents SET state='invitationScopeAnchor' WHERE scope_id=?",
+        [f.target],
+      );
+      expect(await source(), 'direct');
+    },
+  );
+
+  test(
+    'new native project refuses an old viewer roster before staging any key',
+    () async {
+      final f = await setup();
+      f.nativeOrigin = true;
+      f.descriptors[f.target]!['kind'] = 'project';
+      await expectLater(
+        ScopeCryptoManager(f.access).initializeEmptyScope(
+          scopeId: f.target,
+          accessRevision: 0,
+          members: [
+            {'accountId': f.session.profile.accountId, 'role': 'owner'},
+            {'accountId': crypto.randomId(), 'role': 'viewer'},
+          ],
+        ),
+        throwsA(
+          isA<CryptoAuthorityPending>().having(
+            (e) => e.reason,
+            'reason',
+            'scope_rotation_required',
+          ),
+        ),
+      );
+      expect(f.transport.calls.map((op) => op.op), ['crypto2.scopes.catalog']);
+      expect(await f.db.rows('SELECT 1 FROM crypto_scope_keys'), isEmpty);
+    },
+  );
+
+  test(
+    'retired reader cannot obtain a cached key, read context, or record-policy write authority',
+    () async {
+      final f = await setup();
+      f.roles[f.target] = 'viewer';
+      final denied = throwsA(
+        isA<CryptoAuthorityPending>().having(
+          (e) => e.reason,
+          'reason',
+          'scope_read_forbidden',
+        ),
+      );
+      await expectLater(f.access.getScopeKey(f.target, 'content', 1), denied);
+      await expectLater(f.access.readContext(f.target, 'content'), denied);
+      await expectLater(
+        f.access.writeContext(f.target, 'content', allowRecordPolicy: true),
+        denied,
+      );
+      f.roles[f.target] = 'member';
+      expect((await f.access.readContext(f.target, 'content')).epoch, 1);
+    },
+  );
+
+  test(
+    'an admitted writer cannot use a content key still held by a retired reader',
+    () async {
+      final f = await setup();
+      f.others[f.target] = [
+        {'accountId': crypto.randomId(), 'role': 'viewer'},
+      ];
+      await expectLater(
+        f.access.writeContext(f.target, 'content'),
+        throwsA(
+          isA<CryptoAuthorityPending>().having(
+            (e) => e.reason,
+            'reason',
+            'scope_rotation_required',
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'owner rekey drops a direct reader and retains an independently signed organization leader',
+    () async {
+      final f = await setup();
+      final reader = crypto.randomId(), leader = crypto.randomId();
+      f.roles[f.target] = 'owner';
+      f.descriptors[f.target] = {
+        'kind': 'project',
+        'accessPolicyVersion': 2,
+        'parentScopeToken': await CryptoLifecycleEvidence(
+          f.access,
+        ).parentToken(f.target, f.parent),
+      };
+      f.descriptors[f.parent] = {
+        'kind': 'organization',
+        'accessPolicyVersion': 2,
+        'leaderAccountIds': [leader],
+      };
+      f.others[f.target] = [
+        {'accountId': reader, 'role': 'viewer'},
+        {'accountId': leader, 'role': 'viewer'},
+      ];
+      f.others[f.parent] = [
+        {'accountId': leader, 'role': 'member'},
+      ];
+      f.bases[f.target] = [
+        {
+          'scopeToken': await cryptoSha256(
+            utf8.encode(
+              'JivieScopeAccessBasis/v2\n${f.session.profile.serverId}:${f.target}:${f.parent}',
+            ),
+          ),
+          'accessRevision': 2,
+        },
+        {'scopeToken': '0' * 64, 'accessRevision': 0},
+      ];
+      final manager = ScopeCryptoManager(f.access);
+      final source = await f.access.currentHead(f.target);
+      final kept = await manager.membersAfterReaderRetirement(source);
+      expect(kept.map((m) => m['accountId']), [
+        f.session.profile.accountId,
+        leader,
+      ]);
+      expect(source.members.map((m) => m['accountId']), contains(reader));
+      f.bases[f.target]!.first['accessRevision'] = 1;
+      expect(
+        (await manager.membersAfterReaderRetirement(
+          await f.access.currentHead(f.target),
+        )).map((m) => m['role']),
+        ['owner'],
+      );
+      f.bases[f.target]!.first['accessRevision'] = 2;
+      f.others[f.parent]!.single['role'] = 'viewer';
+      expect(
+        (await manager.membersAfterReaderRetirement(
+          await f.access.currentHead(f.target),
+        )).map((m) => m['role']),
+        ['owner'],
+      );
+    },
+  );
+
+  test(
+    'a signed direct viewer supersedes a cached member and closes the target',
+    () async {
+      final f = await setup();
+      f.roles[f.target] = 'viewer';
+      expect(await f.read(), isNull);
+      final full = await f.business.scopes();
+      expect(full['revokedScopeIds'], contains(f.target));
+      expect(
+        (full['scopes'] as List).map((s) => s['id']),
+        isNot(contains(f.target)),
+      );
+      f.roles[f.target] = 'member';
+      expect((await f.read())?['scopes'], isNotEmpty);
+    },
+  );
 
   test(
     'preview projection: scoped helper matches full projector without unrelated reads',

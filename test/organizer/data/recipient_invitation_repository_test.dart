@@ -3,12 +3,15 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kanban/organizer/data/collaboration_database.dart';
 import 'package:kanban/organizer/data/collaboration_repository.dart';
+import 'package:kanban/organizer/data/collaboration_transport.dart';
+import 'package:kanban/organizer/data/pending_invitation_store.dart';
 import 'package:kanban/organizer/domain/collaboration_models.dart';
 import 'collaboration_repository_test.dart'
     show FakeServer, FakeTransport, MemorySessionStore;
 
 class _RecipientServer extends FakeServer {
   bool enabled = true;
+  String invitationRole = 'member';
   final wire = <(String, Map<String, Object?>)>[];
   late String scopeId;
   Map<String, dynamic> invitation(String id) => {
@@ -16,7 +19,7 @@ class _RecipientServer extends FakeServer {
     'scopeId': scopeId,
     'recipientUsername': 'bob',
     'recipientEmail': null,
-    'role': 'member',
+    'role': invitationRole,
     'expiresAt': 4102444800,
     'contractVersion': 3,
     'accessScope': 'space',
@@ -56,6 +59,11 @@ class _RecipientServer extends FakeServer {
     if (op == 'invitations3.create' || op == 'invitations3.resend') {
       return {'invitation': invitation('invite-one'), 'deliveryQueued': false};
     }
+    if (op == 'invitations.list') {
+      return {
+        'invitations': [invitation('old')],
+      };
+    }
     if (op == 'invitations3.pending') {
       return {
         'invitations': [
@@ -81,6 +89,7 @@ void main() {
       CollaborationDatabase(NativeDatabase.memory()),
       FakeTransport(server),
       MemorySessionStore(),
+      invitationStore: MemoryPendingInvitationStore(),
       contentRouteGuard: const SyntheticContentRouteGuard(),
     );
     await repo.initialize();
@@ -109,6 +118,7 @@ void main() {
           .lastWhere((c) => c.$1 == 'invitations3.create')
           .$2;
       expect(create['recipient'], 'bob');
+      expect(create['role'], 'member');
       expect(create['requestId'], 'same-request');
       expect(create.containsKey('recipientEmail'), false);
       expect(server.wire.any((c) => c.$1 == 'invitations.create'), false);
@@ -127,6 +137,84 @@ void main() {
       expect(server.wire.any((c) => c.$1 == 'invitations2.pending'), false);
     },
   );
+  test(
+    'new invitations reject retired or owner roles before transport',
+    () async {
+      final requests = server.wire.length;
+      final denied = throwsA(
+        isA<CollaborationException>().having(
+          (e) => e.code,
+          'code',
+          'validation_error',
+        ),
+      );
+      for (final role in [SharedRole.viewer, SharedRole.owner]) {
+        await expectLater(
+          repo.createInvitation(
+            scopeId: server.scopeId,
+            recipientUsername: 'bob',
+            role: role,
+          ),
+          denied,
+        );
+        await expectLater(
+          repo.createEmailInvitation(
+            scopeId: server.scopeId,
+            recipientEmail: 'bob@example.invalid',
+            role: role,
+          ),
+          denied,
+        );
+        await expectLater(
+          repo.createRecipientInvitation(
+            scopeId: server.scopeId,
+            recipient: 'bob',
+            role: role,
+          ),
+          denied,
+        );
+      }
+      expect(server.wire.length, requests);
+    },
+  );
+
+  test('old viewer invitation cannot be resent or accepted by ID', () async {
+    server.invitationRole = 'viewer';
+    await expectLater(
+      repo.resendInvitation(
+        scopeId: server.scopeId,
+        invitationId: 'old',
+        requestId: 'retry',
+      ),
+      throwsA(
+        isA<CollaborationException>().having(
+          (e) => e.code,
+          'code',
+          'invitation_invalid',
+        ),
+      ),
+    );
+    await expectLater(
+      repo.acceptEmailInvitation(
+        invitationId: 'invite-one',
+        contractVersion: 3,
+      ),
+      throwsA(
+        isA<CollaborationApiException>().having(
+          (e) => e.code,
+          'code',
+          'invitation_invalid',
+        ),
+      ),
+    );
+    expect(
+      server.wire.any(
+        (c) => c.$1 == 'invitations3.resend' || c.$1 == 'invitations3.accept',
+      ),
+      false,
+    );
+  });
+
   test('resend uses one atomic endpoint and caller request ID', () async {
     await repo.resendInvitation(
       scopeId: server.scopeId,

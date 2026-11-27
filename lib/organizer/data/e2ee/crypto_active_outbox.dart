@@ -9,13 +9,16 @@ String cryptoActiveOutboxPredicate([String alias = 'crypto_outbox']) {
   const evidence =
       "CASE WHEN json_valid(supersession.value) THEN supersession.value ELSE '{}' END";
   return """NOT (
-    $alias.operation='crypto2.domain.checkpoint' AND $alias.state='blocked'
+    $alias.operation='crypto2.domain.checkpoint' AND $alias.state IN ('pending','blocked')
     AND NOT EXISTS(SELECT 1 FROM crypto_outbox_records claim
       WHERE claim.partition=$alias.partition AND claim.request_id=$alias.request_id)
     AND EXISTS(SELECT 1 FROM local_meta supersession
       WHERE supersession.name='crypto_checkpoint_superseded_v1:' || $alias.partition || ':' || $alias.request_id
       AND json_extract($evidence,'\$.version') IN (1,2)
       AND json_extract($evidence,'\$.oldRequestHash')=$alias.request_hash
+      AND ($alias.state='blocked' OR ($alias.response IS NULL
+        AND json_extract($evidence,'\$.pendingUnknown')=1
+        AND json_extract($evidence,'\$.newRequestId')!=$alias.request_id))
       AND EXISTS(SELECT 1 FROM crypto_outbox_attempts audit
         WHERE audit.partition=$alias.partition AND audit.request_id=$alias.request_id
         AND audit.event='checkpoint_superseded_locally' AND audit.details=supersession.value)

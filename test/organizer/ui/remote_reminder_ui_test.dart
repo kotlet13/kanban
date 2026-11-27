@@ -40,7 +40,11 @@ CollaborationState state({
   inboxSupported: true,
   taskReminderRecipientsSupported: taskReminderRecipientsSupported,
   selectedSpaceId: sharingScopeId,
-  scopes: [sharingScope(revoked: revoked, role: role)],
+  scopes: [
+    role == SharedRole.viewer
+        ? sharingLeadershipProject(revoked: revoked)
+        : sharingScope(revoked: revoked, role: role),
+  ],
   data: {
     sharingScopeId: SharedScopeData(
       tasks: [
@@ -176,7 +180,7 @@ void main() {
   );
 
   testWidgets(
-    'viewer cannot create or edit but can cancel their existing reminder',
+    'a project leader with read access cannot create or edit but can cancel their existing reminder',
     (tester) async {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);

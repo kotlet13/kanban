@@ -315,7 +315,7 @@ void main() {
       final controller = UpgradeController(
         initial: upgradeState(
           grant: SharedFinanceGrant.read,
-          role: SharedRole.viewer,
+          role: SharedRole.member,
         ),
       );
       await sharing.pumpSharing(tester, controller);
@@ -325,7 +325,7 @@ void main() {
         upgradeState(
           grant: SharedFinanceGrant.read,
           complete: false,
-          role: SharedRole.viewer,
+          role: SharedRole.member,
           selectedSpaceId: sharingScopeId,
         ),
       );

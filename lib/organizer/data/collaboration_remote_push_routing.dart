@@ -61,6 +61,10 @@ extension CollaborationRemotePushRouting on CollaborationRepository {
         )
         .toList();
     if (entries.length != ids.length) return [];
+    final foundIds = entries.map((entry) => entry.id).toSet();
+    if (foundIds.length != ids.length || !foundIds.containsAll(ids)) {
+      throw const CollaborationException('invalid_response');
+    }
     final anchor = entries.singleWhere((e) => e.id == id);
     if (entries.any((e) => e.id > id || !_samePushGroup(anchor, e))) {
       throw const CollaborationException('invalid_response');
@@ -109,6 +113,26 @@ extension CollaborationRemotePushRouting on CollaborationRepository {
       return const RemotePushOpenResult(
         status: RemotePushOpenStatus.wrongAccount,
       );
+    }
+    // Only a previously completed group enumeration may bypass discovery.
+    // A partial inbox or the provider reference cannot establish group members.
+    // The common local resolver still checks exact inbox identities, revisions,
+    // current local access and restore fences before displaying admitted data.
+    final cached = await _cachedPushGroup(session, reference.notificationId);
+    _checkEpoch(epoch);
+    if (cached.isNotEmpty) {
+      for (final entry in cached) {
+        _validatePushItem(entry);
+      }
+      final target = SharedInboxGroup(cached).targetFor(session.profile);
+      final opened = await _localNotificationTarget(session, epoch, target);
+      _checkEpoch(epoch);
+      if (opened != null) {
+        return RemotePushOpenResult(
+          status: RemotePushOpenStatus.values.byName(opened.status.name),
+          target: opened.target,
+        );
+      }
     }
     var entries = <SharedInboxEntry>[];
     var offline = false;

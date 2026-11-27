@@ -6,6 +6,7 @@ import '../domain/collaboration_models.dart';
 import 'collaboration_database.dart';
 import 'collaboration_sync_diagnostics.dart';
 import 'device_session_store.dart';
+import 'e2ee/crypto_active_outbox.dart';
 import 'e2ee/crypto_business_json.dart';
 import 'e2ee/crypto_json.dart';
 import 'e2ee/crypto_record_address.dart';
@@ -25,7 +26,7 @@ class CollaborationPendingSyncSelection {
   }) => database.transaction(() async {
     final p = session.profile.partition;
     final inventory = await database.rows(
-      "SELECT request_id,operation,LENGTH(CAST(signed_body AS BLOB)) AS bytes FROM crypto_outbox WHERE partition=? AND state='pending' ORDER BY sequence LIMIT 65",
+      "SELECT request_id,operation,LENGTH(CAST(signed_body AS BLOB)) AS bytes FROM crypto_outbox WHERE partition=? AND state='pending' AND ${cryptoActiveOutboxPredicate()} ORDER BY sequence LIMIT 65",
       [p],
     );
     CollaborationPendingSyncSelection fallback(

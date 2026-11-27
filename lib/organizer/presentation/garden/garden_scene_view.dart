@@ -215,3 +215,46 @@ String gardenMeters(double value) => value
     .replaceFirst(RegExp(r'\.?0+$'), '');
 String gardenAreaSize(Garden garden, GardenArea area) =>
     '≈ ${gardenMeters(area.width * garden.widthMeters!)} × ${gardenMeters(area.height * garden.heightMeters!)} m';
+
+/// The same planting surface is used for painting, hit testing and gestures.
+/// Insets keep the centers of plants off a bed's wooden edge, even at x/y 0/1.
+Rect gardenPlantingSceneRect(Rect bed) =>
+    bed.deflate(math.min(14, bed.shortestSide / 4));
+
+/// A row is represented by one planting, with bounded decorative repetitions.
+/// Its ends retain exact bed-local coordinates at every zoom level.
+List<Offset> gardenPlantingScenePoints(
+  Garden garden,
+  GardenArea area,
+  GardenPlanting planting,
+  Rect bed,
+) {
+  final placement = planting.placement;
+  if (placement == null) return const [];
+  final rect = gardenPlantingSceneRect(bed);
+  final start = Offset(
+    rect.left + placement.x * rect.width,
+    rect.top + placement.y * rect.height,
+  );
+  final end = Offset(
+    rect.left + placement.endX * rect.width,
+    rect.top + placement.endY * rect.height,
+  );
+  if (placement.x == placement.endX && placement.y == placement.endY) {
+    return [start];
+  }
+  final double intervals;
+  if (garden.hasPhysicalSize && planting.spacingCm != null) {
+    final dx =
+        (placement.endX - placement.x) * area.width * garden.widthMeters!;
+    final dy =
+        (placement.endY - placement.y) * area.height * garden.heightMeters!;
+    intervals = math.sqrt(dx * dx + dy * dy) * 100 / planting.spacingCm!;
+  } else {
+    intervals = (end - start).distance / 28;
+  }
+  final count = (intervals.floor() + 1).clamp(2, 40);
+  return [
+    for (var i = 0; i < count; i++) start + (end - start) * (i / (count - 1)),
+  ];
+}

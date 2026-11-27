@@ -215,6 +215,87 @@ void main() {
   }
 
   test(
+    'portable export and local recovery resolve the project membership source',
+    () async {
+      final a = await financeClient(includeParent: true);
+      final rows = await a.db.rows('SELECT id,data FROM scopes');
+      final child =
+          rows.singleWhere(
+                (row) => jsonDecode(row['data'] as String)['kind'] == 'project',
+              )['id']
+              as String;
+      final parent =
+          rows.singleWhere((row) => row['id'] != child)['id'] as String;
+      await a.db.execute(
+        r"""UPDATE scopes SET data=json_set(data,'$.accessSource','spaceMembership','$.parentScopeKind','organization') WHERE id=?""",
+        [child],
+      );
+      final draft = _draft(newSharedId(), title: 'Project draft');
+      await a.draft(child, draft);
+      final bytes = await a.export();
+      final original = await a.decode(bytes);
+      final id = original['id'] as String;
+      expect(
+        backupRows(original, 'finance_records').map((row) => row['scope_id']),
+        contains(child),
+      );
+      await a.restore(bytes);
+      expect(
+        (await a.backup.reviewRestoredWork(
+          id,
+          _password,
+        )).items.map((item) => item.title),
+        contains('Project draft'),
+      );
+
+      await a.db.execute(
+        r"""UPDATE scopes SET data=json_set(data,'$.role','viewer') WHERE id=?""",
+        [parent],
+      );
+      final filtered = await a.decode(await a.export());
+      expect(backupRows(filtered, 'scopes'), isEmpty);
+      expect(backupRows(filtered, 'finance_records'), isEmpty);
+      expect(backupTableDrafts(filtered), isEmpty);
+      await expectLater(
+        a.backup.validatePreparedExport(id),
+        throwsA(isA<CollaborationException>()),
+      );
+      expect((await a.backup.reviewRestoredWork(id, _password)).items, isEmpty);
+      await a.db.execute('DELETE FROM scopes WHERE id=?', [child]);
+      final offline = await a.backup.reviewRestoredSpacesAsLocal(id, _password);
+      expect(offline.blockedScopeIds, unorderedEquals([parent, child]));
+      expect(offline.spaces, isEmpty);
+      expect((await a.backup.reviewRestoredWork(id, _password)).items, isEmpty);
+
+      // An old but valid archive remains recoverable on a blank device. Its
+      // saved parent reader cannot authorize the derived project within it.
+      final oldParent = backupRows(
+        original,
+        'scopes',
+      ).singleWhere((row) => row['id'] == parent);
+      oldParent['data'] = jsonEncode({
+        ...jsonDecode(oldParent['data'] as String) as Map,
+        'role': 'viewer',
+        'revoked': false,
+      });
+      final archived = await PortableBackupCrypto().encrypt(
+        original,
+        _password,
+      );
+      final fresh = await _Client.create(PersonalTransport(FakeServer()));
+      await fresh.restore(archived);
+      expect(
+        (await fresh.backup.reviewRestoredSpacesAsLocal(id, _password)).spaces,
+        isEmpty,
+      );
+      expect(
+        (await fresh.backup.reviewRestoredWork(id, _password)).items,
+        isEmpty,
+      );
+    },
+  );
+
+  test(
     'local recovery remaps a child entry to the one recovered parent account',
     () async {
       final a = await financeClient(includeParent: true);
@@ -455,7 +536,7 @@ void main() {
   );
 
   test(
-    'fresh viewer/archive/revocation rights forbid resuming drafts with no local activation',
+    'retired reader, archive and revocation forbid resuming drafts with no local activation',
     () async {
       final transport = PersonalTransport(FakeServer());
       final a = await _Client.create(transport, user: 'alice');

@@ -112,7 +112,7 @@ void main() {
         await shared.close();
         await db.close();
       });
-      expect((await db.rows('PRAGMA user_version')).single['user_version'], 11);
+      expect((await db.rows('PRAGMA user_version')).single['user_version'], 12);
       expect(
         await db.rows('SELECT * FROM personal_records ORDER BY workspace,id'),
         beforePersonal,

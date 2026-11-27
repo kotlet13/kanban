@@ -14,7 +14,11 @@ class CryptoDomainCheckpointPublisher {
   CryptoDomainCheckpointPublisher(this.context);
   final CryptoBusinessSession context;
 
-  Future<PaymentCheckpointStep> publish(String scope, String domain) async {
+  Future<PaymentCheckpointStep> publish(
+    String scope,
+    String domain, {
+    CryptoPulledInventory? firstInventory,
+  }) async {
     final read = await context.access.readContext(scope, domain);
     if (await context.hasReusableCheckpoint(scope, domain, read)) {
       await _reconcileReusableReceipt(scope, domain, read);
@@ -37,8 +41,16 @@ class CryptoDomainCheckpointPublisher {
       var count = 0;
       var reviewed = false;
       while (true) {
-        final page = await context.account.directory
-            .call('crypto2.domain.inventory', {
+        final page =
+            (after == null
+                ? await firstInventory?.take(
+                    context.account.directory.session,
+                    scope,
+                    domain,
+                    read,
+                  )
+                : null) ??
+            await context.account.directory.call('crypto2.domain.inventory', {
               'scopeId': scope,
               'domain': domain,
               'accessRevision': read.accessRevision,
@@ -341,15 +353,15 @@ class CryptoDomainCheckpointPublisher {
   }
 
   /// A pulled, verified own attestation may precede a lost command ACK. Settle
-  /// only that exact retained request; the observed projection cannot replace
-  /// its receipt or authorize retransmission, including from an older device.
+  /// only that exact retained request. A bound unknown receipt may retry the
+  /// unchanged current device's assertion through the ordinary write guards.
   Future<void> _reconcileReusableReceipt(
     String scope,
     String domain,
     CryptoReadContext read,
   ) async {
     final rows = await context.database.rows(
-      '''SELECT c.authorization,c.sequence,c.manifest_hash,c.record_count
+      '''SELECT c.authorization,c.sequence,c.manifest_hash,c.record_count,c.history_basis,c.snapshot_id
       FROM crypto_domain_checkpoints c JOIN crypto_scope_state s
       ON s.partition=c.partition AND s.scope_id=c.scope_id AND s.domain=c.domain
       WHERE c.partition=? AND c.scope_id=? AND c.domain=? AND c.head_hash=?
@@ -394,6 +406,7 @@ class CryptoDomainCheckpointPublisher {
         payload['epoch'] != read.epoch ||
         payload['accessRevision'] != read.accessRevision ||
         payload['expectedSequence'] != checkpoint['sequence'] ||
+        payload['historyBasis'] != checkpoint['history_basis'] ||
         payload['manifestHash'] != checkpoint['manifest_hash'] ||
         payload['recordCount'] != checkpoint['record_count']) {
       return;
@@ -409,6 +422,41 @@ class CryptoDomainCheckpointPublisher {
             base64Encode(CryptoJson.encode(proof))) {
       return;
     }
-    await context.queue.reconcileTerminalReceipts(requestIds: {request});
+    if (command['deviceId'] != session.deviceId ||
+        saved['state'] != 'pending') {
+      await context.queue.reconcileTerminalReceipts(requestIds: {request});
+      return;
+    }
+    await context.queue.reconcileCurrentCheckpoint(
+      requestId: request,
+      stillCurrent: (row) async {
+        if (row['signed_body'] != saved['signed_body'] ||
+            row['request_hash'] != saved['request_hash'] ||
+            !context.account.directory.isCurrent() ||
+            !await context.hasReusableCheckpoint(scope, domain, read)) {
+          return false;
+        }
+        final matches = await context.database.rows(
+          '''SELECT 1 FROM crypto_domain_checkpoints c JOIN crypto_outbox q
+            ON q.partition=c.partition AND q.request_id=?
+            WHERE c.partition=? AND c.scope_id=? AND c.domain=?
+              AND c.snapshot_id=? AND c.authorization=? AND q.state='pending'
+              AND q.response IS NULL AND q.signed_body=? AND q.request_hash=?
+              AND NOT EXISTS(SELECT 1 FROM crypto_outbox_records r
+                WHERE r.partition=q.partition AND r.request_id=q.request_id)''',
+          [
+            request,
+            context.partition,
+            scope,
+            domain,
+            checkpoint['snapshot_id'],
+            checkpoint['authorization'],
+            saved['signed_body'],
+            saved['request_hash'],
+          ],
+        );
+        return matches.length == 1;
+      },
+    );
   }
 }

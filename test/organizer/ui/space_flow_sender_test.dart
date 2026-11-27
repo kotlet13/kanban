@@ -15,7 +15,7 @@ const _scope = SharedScope(
 );
 
 class _Sender extends SharingUiController {
-  _Sender()
+  _Sender([this.space = _scope])
     : super(
         initial: CollaborationState(
           session: sharingSession(),
@@ -23,9 +23,10 @@ class _Sender extends SharingUiController {
           scopedInvitationsSupported: true,
           usernameInvitationsSupported: true,
           invitationResendSupported: true,
-          scopes: [_scope],
+          scopes: [space],
         ),
       );
+  final SharedScope space;
   String? recipient, invitationRequest;
   int sends = 0, resends = 0;
   bool fail = false;
@@ -57,7 +58,11 @@ class _Sender extends SharingUiController {
     String? requestId,
   }) async {
     expect(scopeId, sharingScopeId);
-    expect(accessScope, 'space');
+    expect(
+      accessScope,
+      space.kind == SharedScopeKind.project ? 'project' : 'space',
+    );
+    expect(role, SharedRole.member);
     sends++;
     this.recipient = recipient;
     invitationRequest = requestId;
@@ -98,6 +103,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('sharing-scope')), findsNothing);
         expect(find.byType(TextFormField), findsOneWidget);
+        expect(find.byType(ExpansionTile), findsNothing);
         expect(
           find.textContaining('sedanji in prihodnji projekti'),
           findsOneWidget,
@@ -121,6 +127,35 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  }
+  for (final kind in [SharedScopeKind.organization, SharedScopeKind.project]) {
+    testWidgets('member invitation for ${kind.name} keeps the captured scope', (
+      tester,
+    ) async {
+      final scope = SharedScope(
+        id: sharingScopeId,
+        name: kind.name,
+        kind: kind,
+        role: SharedRole.owner,
+        accessPolicyVersion: 3,
+      );
+      final sender = _Sender(scope);
+      await pumpPanel(
+        tester,
+        sender,
+        SharingMembersPage(scope: scope, session: sharingSession()),
+        width: 390,
+      );
+      await tester.ensureVisible(find.text('Povabi osebo'));
+      await tester.tap(find.text('Povabi osebo'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ExpansionTile), findsNothing);
+      expect(find.byType(TextFormField), findsOneWidget);
+      await enterSharing(tester, 'recipient', 'bob');
+      await tapSharing(tester, 'sharing-submit');
+      expect(sender.sends, 1);
+      expect(sender.recipient, 'bob');
+    });
   }
   testWidgets(
     'resend confirms old-link replacement and retry keeps atomic request',

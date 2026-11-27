@@ -133,6 +133,7 @@ void main() {
 
   CryptoSyncRepository clone({
     CryptoProjection? project,
+    bool recordPolicy = false,
     CryptoAuthorKey? authority,
     Future<void> Function(Map<String, dynamic>)? beforeDelivery,
     Future<List<CryptoProjectionRecord>> Function(
@@ -155,6 +156,7 @@ void main() {
     completenessProof: repo.completenessProof,
     beforeDelivery: beforeDelivery ?? repo.beforeDelivery,
     readContext: repo.readContext,
+    supportsRecordPolicy: () async => recordPolicy,
   );
 
   Future<Map<String, dynamic>> wire({
@@ -279,6 +281,156 @@ void main() {
     'accessRevision': 2,
     'hasMore': more,
   };
+
+  for (final mode in [
+    'unchanged',
+    'concurrent record',
+    'revoked',
+    'new head',
+    'old server',
+    'changed session',
+    'unsupported inventory',
+    'expired before pull',
+    'expired before publication',
+  ]) {
+    test('shopping sender inventory pull $mode', () async {
+      final first = await wire(), peer = await wire(sequence: 2);
+      final queue = clone(recordPolicy: mode != 'old server');
+      final read = await queue.readContext!(scope, 'content');
+      transport.handler = (operation, params) async {
+        expect(operation, 'crypto2.records.pull');
+        return page([first], 1);
+      };
+      await queue.pull(
+        scopeId: scope,
+        domain: 'content',
+        accessRevision: read.accessRevision,
+      );
+      expect(observed, hasLength(1));
+      transport.calls.clear();
+      final inventoryPage = {
+        'scopeId': scope,
+        'domain': 'content',
+        'scopeSequence': mode == 'concurrent record' ? 2 : 1,
+        'epoch': read.epoch,
+        'membershipHeadHash': read.headHash,
+        'hasMore': false,
+        'descriptors': [],
+      };
+      transport.handler = (operation, params) async {
+        if (operation == 'crypto2.domain.inventory') {
+          expect(params, {
+            'scopeId': scope,
+            'domain': 'content',
+            'accessRevision': 2,
+            'limit': 50,
+          });
+          if (mode == 'revoked') {
+            throw const CollaborationApiException('permission_revoked');
+          }
+          if (mode == 'unsupported inventory') {
+            throw const CollaborationApiException('unsupported_operation');
+          }
+          if (mode == 'changed session') stale = true;
+          return inventoryPage;
+        }
+        expect(operation, 'crypto2.records.pull');
+        expect(params['cursor'], 1);
+        return mode == 'concurrent record' ? page([peer], 2) : page([], 1);
+      };
+      final uploaded = mode == 'new head'
+          ? CryptoReadContext(
+              epoch: read.epoch,
+              accessRevision: read.accessRevision,
+              headHash: 'b' * 64,
+            )
+          : read;
+      var leaseValid = mode != 'expired before pull';
+      final pull = queue.pullAfterShoppingUpload(
+        scopeId: scope,
+        accessRevision: 2,
+        uploaded: uploaded,
+        leaseCurrent: () async => leaseValid,
+      );
+      final ops = transport.calls.map((entry) => entry.operation);
+      if (mode == 'revoked' || mode == 'changed session') {
+        await expectLater(
+          pull,
+          throwsA(
+            mode == 'revoked'
+                ? isA<CollaborationApiException>().having(
+                    (e) => e.code,
+                    'code',
+                    'permission_revoked',
+                  )
+                : isA<FormatException>().having(
+                    (e) => e.message,
+                    'code',
+                    'crypto_stale_identity',
+                  ),
+          ),
+        );
+        expect(ops, ['crypto2.domain.inventory']);
+        expect((await store.scope(scope, 'content'))!['projection_cursor'], 1);
+        return;
+      }
+      final inventory = await pull;
+      if (mode == 'unchanged' || mode == 'expired before publication') {
+        expect(ops, ['crypto2.domain.inventory']);
+        expect(
+          await inventory!.take(session, crypto.randomId(), 'content', read),
+          isNull,
+        );
+        expect(await inventory.take(session, scope, 'finance', read), isNull);
+        expect(
+          await inventory.take(
+            DeviceSession(session.profile, 'other'),
+            scope,
+            'content',
+            read,
+          ),
+          isNull,
+        );
+        expect(
+          await inventory.take(
+            session,
+            scope,
+            'content',
+            CryptoReadContext(epoch: 2, accessRevision: 3, headHash: 'c' * 64),
+          ),
+          isNull,
+        );
+        leaseValid = mode != 'expired before publication';
+        expect(
+          await inventory.take(session, scope, 'content', read),
+          leaseValid ? inventoryPage : isNull,
+        );
+        expect(await inventory.take(session, scope, 'content', read), isNull);
+      } else {
+        expect(inventory, isNull);
+        expect(ops, [
+          if (mode == 'concurrent record' || mode == 'unsupported inventory')
+            'crypto2.domain.inventory',
+          'crypto2.records.pull',
+        ]);
+      }
+      final expectedSequence = mode == 'concurrent record' ? 2 : 1;
+      expect(observed, hasLength(expectedSequence));
+      expect(
+        (await store.scope(scope, 'content'))!['projection_cursor'],
+        expectedSequence,
+      );
+      if (mode == 'concurrent record') {
+        expect(
+          (await db.rows(
+            'SELECT verdict FROM crypto_received WHERE record_id=?',
+            [peer['id']],
+          )).single['verdict'],
+          'verified',
+        );
+      }
+    });
+  }
 
   test(
     'corrupt first wire cannot reserve revision against later actual signed proof',

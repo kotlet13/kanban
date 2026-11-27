@@ -1,6 +1,6 @@
 part of 'collaboration_repository.dart';
 
-/// Account-bound notification navigation with current server authorization.
+/// Account-bound navigation using locally admitted content and coordinator access.
 extension CollaborationNotificationRouting on CollaborationRepository {
   /// Refresh display-only acceptance notices after proven admission. A complete
   /// bounded host snapshot may hide stale notices; it never establishes a
@@ -102,6 +102,201 @@ extension CollaborationNotificationRouting on CollaborationRepository {
     // A partial snapshot cannot show that an older exact notice disappeared.
   }
 
+  /// A cached projection is already admitted by the normal sync pipeline. Its
+  /// display does not need another network authorization round trip. Only the
+  /// coordinator applies new access state; notification references grant none.
+  Future<NotificationOpenResult?> _localNotificationTarget(
+    DeviceSession session,
+    int epoch,
+    NotificationTarget target,
+  ) async {
+    if (target.invitationAcceptance != null ||
+        target.records.isEmpty ||
+        target.records.any((r) => r.type == 'membership')) {
+      return null;
+    }
+    final partition = session.profile.partition;
+    NotificationOpenResult result(
+      NotificationOpenStatus status, [
+      NotificationTarget? resolved,
+    ]) => NotificationOpenResult(status: status, target: resolved ?? target);
+    final resolved = await database.transaction<NotificationOpenResult?>(() async {
+      _checkEpoch(epoch);
+      final capabilities = await database.rows(
+        'SELECT value FROM local_meta WHERE name=?',
+        ['capabilities:$partition'],
+      );
+      if (capabilities.length != 1 ||
+          !(CollaborationRepository._map(
+                        capabilities.single['value'],
+                      )['accountChangeVersions']
+                      as List? ??
+                  const [])
+              .contains(1)) {
+        return null;
+      }
+      final invalid = await database
+          .rows('SELECT 1 FROM local_meta WHERE name IN (?,?,?) LIMIT 1', [
+            'invalid_session:$partition:${session.profile.deviceId}',
+            'deleted_account:$partition',
+            'deletion_pending:$partition',
+          ]);
+      if (_sessionInvalidReason != null ||
+          invalid.isNotEmpty ||
+          !state.localAccessAllowed) {
+        return result(NotificationOpenStatus.permissionDenied);
+      }
+      if ((await database.rows(
+        "SELECT 1 FROM crypto_restore_fences WHERE partition=? AND state<>'verified' LIMIT 1",
+        [partition],
+      )).isNotEmpty) {
+        return result(NotificationOpenStatus.requiresConnection);
+      }
+      final scopes = await database.rows(
+        'SELECT data,finance_policy,finance_complete FROM scopes WHERE partition=? AND id=?',
+        [partition, target.scopeId],
+      );
+      if (scopes.length != 1) {
+        return result(NotificationOpenStatus.permissionDenied);
+      }
+      final scope = await database.resolveCachedParent(
+        partition,
+        SharedScope.fromJson(
+          CollaborationRepository._map(scopes.single['data']),
+        ),
+      );
+      // blocked/reconciliation debt prevents writes, not an admitted reader's
+      // cached display. Revocation, deletion and unknown policies deny reads.
+      if (!scope.canRead || scope.deleted || scope.archived) {
+        return result(NotificationOpenStatus.permissionDenied);
+      }
+      if (target.records.any((r) => isFinancialRecordType(r.type))) {
+        final policy = scopes.single['finance_policy'];
+        if (policy == null ||
+            !SharedFinancePolicy.fromJson(
+              CollaborationRepository._map(policy),
+            ).canRead) {
+          return result(NotificationOpenStatus.permissionDenied);
+        }
+        if (scopes.single['finance_complete'] != 1) return null;
+      }
+      final entries = <SharedInboxEntry>[];
+      for (final id in target.inboxIds.toSet()) {
+        final rows = await database.rows(
+          'SELECT data FROM inbox WHERE partition=? AND id=?',
+          [partition, id],
+        );
+        if (rows.length != 1) return null;
+        final entry = SharedInboxEntry.fromJson(
+          CollaborationRepository._map(rows.single['data']),
+        );
+        if (entry.id != id ||
+            entry.scopeId != target.scopeId ||
+            entry.invitationAcceptance != null ||
+            !target.records.any(
+              (r) => r.type == entry.targetType && r.recordId == entry.targetId,
+            )) {
+          throw const CollaborationException('invalid_notification_target');
+        }
+        if (inboxReadExpired(entry.readAt, clock())) return null;
+        entries.add(entry);
+      }
+      final parents = <NotificationRecordTarget>[];
+      var deleted = false;
+      for (final ref in target.records) {
+        final bound = entries.where(
+          (e) => e.targetType == ref.type && e.targetId == ref.recordId,
+        );
+        if (entries.isNotEmpty && bound.isEmpty) {
+          throw const CollaborationException('invalid_notification_target');
+        }
+        final table = isFinancialRecordType(ref.type)
+            ? 'finance_records'
+            : 'records';
+        final rows = await database.rows(
+          'SELECT type,deleted,server_revision,payload FROM $table WHERE partition=? AND scope_id=? AND id=?',
+          [partition, target.scopeId, ref.recordId],
+        );
+        if (rows.length != 1) return null;
+        final row = rows.single;
+        if (row['type'] != ref.type) {
+          throw const CollaborationException('invalid_notification_target');
+        }
+        // An inbox event for revision N must not open an older local revision.
+        if (bound.any(
+          (e) => e.targetRevision > (row['server_revision'] as int),
+        )) {
+          return null;
+        }
+        if (row['deleted'] == 1) {
+          deleted = true;
+          continue;
+        }
+        if (row['payload'] == null) return null;
+        if (ref.type == 'shoppingItem') {
+          final listId = CollaborationRepository._map(row['payload'])['listId'];
+          if (listId is! String) return null;
+          final parent = await database.rows(
+            'SELECT type,deleted FROM records WHERE partition=? AND scope_id=? AND id=?',
+            [partition, target.scopeId, listId],
+          );
+          if (parent.length != 1) return null;
+          if (parent.single['type'] != 'shoppingList') {
+            throw const CollaborationException('invalid_notification_target');
+          }
+          if (parent.single['deleted'] == 1) {
+            deleted = true;
+          } else if (!target.records.any(
+                (r) => r.type == 'shoppingList' && r.recordId == listId,
+              ) &&
+              !parents.any((r) => r.recordId == listId)) {
+            parents.add(
+              NotificationRecordTarget(type: 'shoppingList', recordId: listId),
+            );
+          }
+        }
+      }
+      _checkEpoch(epoch);
+      return result(
+        deleted && parents.isEmpty
+            ? NotificationOpenStatus.deleted
+            : NotificationOpenStatus.available,
+        parents.isEmpty
+            ? target
+            : NotificationTarget(
+                serverUrl: target.serverUrl,
+                serverId: target.serverId,
+                accountId: target.accountId,
+                scopeId: target.scopeId,
+                localSpaceId: target.localSpaceId,
+                inboxIds: target.inboxIds,
+                records: [...target.records, ...parents],
+              ),
+      );
+    });
+    _checkEpoch(epoch);
+    if (resolved?.status == NotificationOpenStatus.available) {
+      // A concurrent coordinator commit may precede its UI projection. Publish
+      // the already admitted local state; this performs no network work.
+      await refreshLocal(scopeIds: {target.scopeId!});
+      _checkEpoch(epoch);
+      if (_sessionInvalidReason != null ||
+          !state.localAccessAllowed ||
+          !state.scopes.any(
+            (s) =>
+                s.id == target.scopeId &&
+                s.canRead &&
+                !s.deleted &&
+                !s.archived,
+          ) ||
+          target.records.any((r) => isFinancialRecordType(r.type)) &&
+              !state.financePolicyForScope(target.scopeId!).canRead) {
+        return result(NotificationOpenStatus.permissionDenied);
+      }
+    }
+    return resolved;
+  }
+
   /// Known local content follows the account coordinator's change hints. A
   /// hint never admits an unknown record, notification or financial target.
   /// Older servers retain the established targeted verification path.
@@ -198,13 +393,27 @@ extension CollaborationNotificationRouting on CollaborationRepository {
         [session.profile.partition, scopeId],
       );
       if (rows.isEmpty || rows.single['blocked'] == 1) return false;
-      final stored = SharedScope.fromJson(
-        CollaborationRepository._map(rows.single['data']),
+      final stored = await database.resolveCachedParent(
+        session.profile.partition,
+        SharedScope.fromJson(CollaborationRepository._map(rows.single['data'])),
       );
-      return !stored.revoked && !stored.archived;
+      _checkEpoch(epoch);
+      return stored.canRead && !stored.deleted && !stored.archived;
     }
 
-    if (!accessible()) return result(NotificationOpenStatus.permissionDenied);
+    Future<NotificationOpenResult> offlineResult() async {
+      final readable = accessible() && await storedAccess();
+      return result(
+        readable
+            ? NotificationOpenStatus.offline
+            : NotificationOpenStatus.permissionDenied,
+      );
+    }
+
+    if (!accessible() || !await storedAccess()) {
+      return result(NotificationOpenStatus.permissionDenied);
+    }
+    _checkEpoch(epoch);
     if (!state.dataForScope(scopeId).tasks.any((t) => t.id == recordId)) {
       return result(NotificationOpenStatus.requiresConnection);
     }
@@ -236,6 +445,9 @@ extension CollaborationNotificationRouting on CollaborationRepository {
       }
       final listed = await call('scopes.list', {});
       _checkEpoch(epoch);
+      if (!accessible() || !await storedAccess()) {
+        return result(NotificationOpenStatus.permissionDenied);
+      }
       if ((listed['pendingCryptoScopeIds'] as List? ?? const []).contains(
         scopeId,
       )) {
@@ -244,7 +456,7 @@ extension CollaborationNotificationRouting on CollaborationRepository {
       if (elapsed.elapsed >= const Duration(seconds: 5)) {
         return result(NotificationOpenStatus.offline);
       }
-      if (!accessible()) return result(NotificationOpenStatus.permissionDenied);
+      _checkEpoch(epoch);
       final wire = (listed['scopes'] as List)
           .cast<Map>()
           .where((s) => s['id'] == scopeId)
@@ -258,12 +470,15 @@ extension CollaborationNotificationRouting on CollaborationRepository {
       await database.transaction(() async {
         _checkEpoch(epoch);
         if (!accessible() || !await storedAccess()) {
-          throw const CollaborationException('permission_revoked');
+          throw const CollaborationException('cached_scope_access_denied');
         }
         await _upsertScope(session.profile.partition, scope);
       });
       await refreshLocal(scopeIds: {scopeId});
-      if (!accessible()) return result(NotificationOpenStatus.permissionDenied);
+      if (!accessible() || !await storedAccess()) {
+        return result(NotificationOpenStatus.permissionDenied);
+      }
+      _checkEpoch(epoch);
       final rows = await database.rows(
         'SELECT cursor FROM scopes WHERE partition=? AND id=?',
         [session.profile.partition, scopeId],
@@ -289,7 +504,7 @@ extension CollaborationNotificationRouting on CollaborationRepository {
       await database.transaction(() async {
         _checkEpoch(epoch);
         if (!accessible() || !await storedAccess()) {
-          throw const CollaborationException('permission_revoked');
+          throw const CollaborationException('cached_scope_access_denied');
         }
         for (final record in records) {
           await _applyRemote(session.profile.partition, scopeId, record);
@@ -297,7 +512,10 @@ extension CollaborationNotificationRouting on CollaborationRepository {
       });
       await refreshLocal(scopeIds: {scopeId});
       _checkEpoch(epoch);
-      if (!accessible()) return result(NotificationOpenStatus.permissionDenied);
+      if (!accessible() || !await storedAccess()) {
+        return result(NotificationOpenStatus.permissionDenied);
+      }
+      _checkEpoch(epoch);
       return result(
         state.dataForScope(scopeId).tasks.any((t) => t.id == recordId)
             ? NotificationOpenStatus.available
@@ -305,11 +523,13 @@ extension CollaborationNotificationRouting on CollaborationRepository {
       );
     } on TimeoutException {
       _checkEpoch(epoch);
-      return result(NotificationOpenStatus.offline);
+      return offlineResult();
     } on CollaborationException catch (error) {
       _checkEpoch(epoch);
-      if (error.code == 'network') {
-        return result(NotificationOpenStatus.offline);
+      if (error.code == 'network') return offlineResult();
+      if (error.code == 'cached_scope_access_denied') {
+        await refreshLocal(scopeIds: {scopeId});
+        return result(NotificationOpenStatus.permissionDenied);
       }
       if (error.code == 'permission_revoked' || error.code == 'scope_deleted') {
         await _blockScope(session.profile.partition, scopeId, epoch);
@@ -331,9 +551,11 @@ extension CollaborationNotificationRouting on CollaborationRepository {
       );
     }
     final scope = state.scopes.where((s) => s.id == target.scopeId).firstOrNull;
-    if (scope == null ||
-        scope.revoked ||
-        scope.blocked ||
+    if (_sessionInvalidReason != null ||
+        !state.localAccessAllowed ||
+        scope == null ||
+        !scope.canRead ||
+        scope.deleted ||
         scope.archived ||
         (target.invitationAcceptance != null && !scope.canManage)) {
       return NotificationOpenResult(
@@ -348,12 +570,29 @@ extension CollaborationNotificationRouting on CollaborationRepository {
         target: target,
       );
     }
+    final local = await _localNotificationTarget(session, epoch, target);
+    if (local != null) return local;
+    Future<bool> storedScopeAllowsRead() async {
+      final current = await _storedScope(session.profile.partition, scope.id);
+      _checkEpoch(epoch);
+      return current != null && current.canRead && !current.archived;
+    }
+
+    if (!await storedScopeAllowsRead()) {
+      return NotificationOpenResult(
+        status: NotificationOpenStatus.permissionDenied,
+        target: target,
+      );
+    }
     var offline = false, missing = false;
     final contextTargets = <NotificationRecordTarget>[];
     try {
       if (financial) {
         final policy = await _fetchFinancePolicy(session, epoch, scope.id);
-        await refreshLocal();
+        await NotificationOpenTiming.measure(
+          NotificationTimingStage.refreshLocal,
+          refreshLocal,
+        );
         if (!policy.canRead) {
           return NotificationOpenResult(
             status: NotificationOpenStatus.permissionDenied,
@@ -363,11 +602,14 @@ extension CollaborationNotificationRouting on CollaborationRepository {
       }
       if (target.inboxIds.isNotEmpty) {
         for (final id in target.inboxIds) {
-          final reply = await _callSession(session, epoch, 'inbox.open', {
-            'id': id,
-            if (_recordContractVersion >= 5)
-              'recordContractVersion': _recordContractVersion,
-          });
+          final reply = await NotificationOpenTiming.measure(
+            NotificationTimingStage.inboxOpen,
+            () => _callSession(session, epoch, 'inbox.open', {
+              'id': id,
+              if (_recordContractVersion >= 5)
+                'recordContractVersion': _recordContractVersion,
+            }),
+          );
           final wire = reply['target'] as Map<String, dynamic>;
           if (wire['scopeId'] != target.scopeId ||
               !target.records.any(
@@ -432,7 +674,10 @@ extension CollaborationNotificationRouting on CollaborationRepository {
           }
         }
         if (financial) await syncNow();
-        await refreshLocal();
+        await NotificationOpenTiming.measure(
+          NotificationTimingStage.refreshLocal,
+          refreshLocal,
+        );
       } else {
         if (!await _knownTargetUsesCoordinator(session, epoch, target)) {
           await _negotiate(session, epoch);
@@ -443,7 +688,10 @@ extension CollaborationNotificationRouting on CollaborationRepository {
             (r) => (r as Map)['id'] == scope.id,
           )) {
             await _blockScope(session.profile.partition, scope.id, epoch);
-            await refreshLocal();
+            await NotificationOpenTiming.measure(
+              NotificationTimingStage.refreshLocal,
+              refreshLocal,
+            );
             return NotificationOpenResult(
               status: NotificationOpenStatus.permissionDenied,
               target: target,
@@ -469,7 +717,10 @@ extension CollaborationNotificationRouting on CollaborationRepository {
             );
           });
         }
-        await refreshLocal();
+        await NotificationOpenTiming.measure(
+          NotificationTimingStage.refreshLocal,
+          refreshLocal,
+        );
         return NotificationOpenResult(
           status: NotificationOpenStatus.permissionDenied,
           target: target,
@@ -485,7 +736,8 @@ extension CollaborationNotificationRouting on CollaborationRepository {
         target: target,
       );
     }
-    if (_sessionInvalidReason != null ||
+    if (!await storedScopeAllowsRead() ||
+        _sessionInvalidReason != null ||
         !state.scopes.any(
           (s) =>
               s.id == scope.id &&

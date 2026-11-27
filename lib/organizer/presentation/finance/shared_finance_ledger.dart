@@ -7,10 +7,13 @@ import '../../../l10n/l10n.dart';
 import '../../domain/organizer_models.dart';
 import '../../domain/shared_finance_models.dart';
 import '../../domain/linked_payment_models.dart';
+import '../../domain/finance_period_report.dart';
 import '../organizer_widgets.dart';
 import '../planning/task_plan_fields.dart';
 import 'finance_money.dart';
 import 'finance_source_link.dart';
+import 'finance_help_button.dart';
+import 'finance_period_overview.dart';
 
 class SharedFinanceLedger extends StatefulWidget {
   const SharedFinanceLedger({
@@ -47,6 +50,7 @@ class SharedFinanceLedger extends StatefulWidget {
     this.canEditTransfer,
     this.description,
     this.initialAccountId,
+    this.recurrenceRules = const [],
   });
   final String scopeName;
   final String? scopeId, partition;
@@ -65,6 +69,7 @@ class SharedFinanceLedger extends StatefulWidget {
   final bool Function(SharedFinanceTransfer)? canEditTransfer;
   final String? description;
   final String? initialAccountId;
+  final List<FinanceRecurrenceRule> recurrenceRules;
   final PaymentSnapshot? payments;
   final ValueChanged<SharedFinanceEntry>? onPersonalPayment;
   final bool Function(SharedFinanceEntry)? canPersonalPayment;
@@ -88,6 +93,9 @@ class _SharedFinanceLedgerState extends State<SharedFinanceLedger> {
   String _personId = '';
   String _authorId = '';
   String _status = '';
+  bool _periodView = true;
+  bool _calendarYear = false;
+  DateTime _center = DateTime.now();
   @override
   void didUpdateWidget(covariant SharedFinanceLedger oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -243,6 +251,71 @@ class _SharedFinanceLedgerState extends State<SharedFinanceLedger> {
         _status.isEmpty;
     final rows = <Object>[...entries, ...transfers]
       ..sort((a, b) => _date(b).compareTo(_date(a)));
+    final now = DateTime.now();
+    final reportRecords =
+        sharedFinancePeriodRecords(
+          widget.entries
+              .where(
+                (entry) =>
+                    (_accountId.isEmpty || entry.accountId == _accountId) &&
+                    (_projectKey.isEmpty ||
+                        (_projectKey == '_none'
+                            ? !widget.entryProjectKeys.containsKey(entry.id)
+                            : widget.entryProjectKeys[entry.id] ==
+                                  _projectKey)) &&
+                    (_personId.isEmpty ||
+                        entry.payerAccountId == _personId ||
+                        entry.recipientAccountId == _personId) &&
+                    (_authorId.isEmpty ||
+                        entry.createdByAccountId == _authorId),
+              )
+              .map(
+                (entry) =>
+                    entry.recurrenceRuleId != null &&
+                        widget.entryScopeIds.containsKey(entry.id)
+                    ? entry.copyWith(
+                        recurrenceRuleId:
+                            '${widget.entryScopeIds[entry.id]}:${entry.recurrenceRuleId}',
+                      )
+                    : entry,
+              ),
+          transfers: transfers,
+          payments:
+              _projectKey.isEmpty &&
+                  _personId.isEmpty &&
+                  _authorId.isEmpty &&
+                  _status.isEmpty
+              ? widget.payments
+              : null,
+          accountId: _accountId.isEmpty ? null : _accountId,
+          rules: _projectKey.isEmpty && _personId.isEmpty && _authorId.isEmpty
+              ? widget.recurrenceRules
+              : const [],
+          previewFrom: DateTime(now.year, now.month),
+          previewThrough: _calendarYear
+              ? DateTime(_center.year + 1)
+              : DateTime(_center.year, _center.month + 7),
+        ).where(
+          (record) =>
+              _status.isEmpty ||
+              (record.planned ? 'planned' : 'posted') == _status,
+        );
+    final report = buildFinancePeriodReport(
+      center: _center,
+      records: reportRecords,
+      accounts: widget.accounts
+          .where((account) => _accountId.isEmpty || account.id == _accountId)
+          .map(FinancePeriodAccount.shared),
+      balancesAllowed: showBalances,
+      complete: widget.cashAvailable,
+      calendarYear: _calendarYear,
+    );
+    final hasFilters =
+        _accountId.isNotEmpty ||
+        _projectKey.isNotEmpty ||
+        _personId.isNotEmpty ||
+        _authorId.isNotEmpty ||
+        _status.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -251,13 +324,12 @@ class _SharedFinanceLedgerState extends State<SharedFinanceLedger> {
             title: l.organizerFinances,
             subtitle: widget.scopeName,
           ),
-        Text(widget.description ?? l.financeSharedAccountsDescription),
-        const SizedBox(height: 16),
-        if (widget.canWrite)
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (widget.canWrite)
               FilledButton.icon(
                 onPressed:
                     widget.accounts.isEmpty &&
@@ -267,185 +339,265 @@ class _SharedFinanceLedgerState extends State<SharedFinanceLedger> {
                 icon: const Icon(Icons.add, size: 18),
                 label: Text(l.organizerAddFinance),
               ),
-              if (widget.allowTransfers)
-                OutlinedButton.icon(
-                  onPressed: widget.accounts.length < 2
-                      ? null
-                      : () => widget.onTransfer(null),
-                  icon: const Icon(Icons.swap_horiz, size: 18),
-                  label: Text(l.financeAddTransfer),
-                ),
-              if (widget.allowNewAccounts)
-                TextButton.icon(
+            if (widget.canWrite && widget.allowTransfers)
+              OutlinedButton.icon(
+                onPressed: widget.accounts.length < 2
+                    ? null
+                    : () => widget.onTransfer(null),
+                icon: const Icon(Icons.swap_horiz, size: 18),
+                label: Text(l.financeAddTransfer),
+              ),
+            FinanceHelpButton(
+              title: widget.showBalances
+                  ? l.financeScopeTotals
+                  : l.financeProjectOverview,
+              message:
+                  '${widget.description ?? l.financeSharedAccountsDescription}\n\n${l.financeViewTotalsDescription}',
+            ),
+            if (!widget.canWrite) Text(l.sharingReadOnly),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          key: const ValueKey('shared-finance-view'),
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              showCheckmark: false,
+              avatar: const Icon(Icons.calendar_view_month_outlined),
+              label: Text(l.financeOverviewTitle),
+              selected: _periodView,
+              onSelected: (_) => setState(() => _periodView = true),
+            ),
+            ChoiceChip(
+              showCheckmark: false,
+              avatar: const Icon(Icons.view_list_outlined),
+              label: Text(l.financeOverviewList),
+              selected: !_periodView,
+              onSelected: (_) => setState(() => _periodView = false),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ExpansionTile(
+          key: const ValueKey('shared-finance-filters'),
+          tilePadding: EdgeInsets.zero,
+          initiallyExpanded: organizerUsesDesktopLayout(context),
+          title: Text(l.financeOverviewFilters),
+          leading: Icon(
+            hasFilters ? Icons.filter_alt : Icons.filter_alt_outlined,
+          ),
+          subtitle: hasFilters
+              ? Text(
+                  [
+                    if (_accountId.isNotEmpty) _account(_accountId),
+                    if (_projectKey.isNotEmpty)
+                      _projectKey == '_none'
+                          ? l.financeSpaceOnly
+                          : widget.projectOptions[_projectKey] ?? '',
+                    if (_personId.isNotEmpty) _person(_personId),
+                    if (_authorId.isNotEmpty) _person(_authorId),
+                    if (_status.isNotEmpty)
+                      _status == 'posted' ? l.financePosted : l.financePlanned,
+                  ].join(' · '),
+                )
+              : null,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 12, bottom: 16),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  if (widget.projectOptions.isNotEmpty)
+                    _filter('project', l.financeProjectFilter, _projectKey, {
+                      '': l.financeAllProjects,
+                      '_none': l.financeSpaceOnly,
+                      ...widget.projectOptions,
+                    }, (key) => _projectKey = key),
+                  _filter('account', l.financeAccount, _accountId, {
+                    '': l.financeAllAccounts,
+                    for (final a in widget.accounts) a.id: a.name,
+                    ...widget.additionalAccountNames,
+                  }, (id) => _accountId = id),
+                  _filter('person', l.financePayerRecipient, _personId, {
+                    '': l.planningAllPeople,
+                    ..._historicalPeople,
+                  }, (id) => _personId = id),
+                  _filter('author', l.financeEnteredBy, _authorId, {
+                    '': l.planningAllPeople,
+                    ..._historicalPeople,
+                  }, (id) => _authorId = id),
+                  _filter('status', l.financeStatus, _status, {
+                    '': l.financeAllStatuses,
+                    'posted': l.financePosted,
+                    'planned': l.financePlanned,
+                  }, (id) => _status = id),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_periodView)
+          FinancePeriodOverview(
+            report: report,
+            onCenterChanged: (center) => setState(() => _center = center),
+            onCalendarYearChanged: (value) =>
+                setState(() => _calendarYear = value),
+            detailBuilder: (context, records) => _periodDetails(records, rows),
+          )
+        else ...[
+          _flatSummary(totals, showBalances),
+          if (rows.isEmpty) Text(l.financeNoMatchingEntries),
+          _rows(rows),
+        ],
+        const SizedBox(height: 16),
+        ExpansionTile(
+          key: const ValueKey('shared-finance-accounts'),
+          tilePadding: EdgeInsets.zero,
+          title: Text(l.financeOverviewAccounts),
+          children: [
+            if (widget.canWrite && widget.allowNewAccounts)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
                   onPressed: () => widget.onAccount(null),
                   icon: const Icon(Icons.account_balance_outlined, size: 18),
                   label: Text(l.financeAddAccount),
                 ),
-            ],
-          )
-        else
-          Text(l.sharingReadOnly),
-        if (widget.accountsAvailable &&
-            widget.accounts.isEmpty &&
-            widget.additionalAccountNames.isEmpty)
-          OrganizerEmpty(
-            icon: Icons.account_balance_outlined,
-            title: l.financeNoAccounts,
-            action: widget.canWrite && widget.allowNewAccounts
-                ? l.financeAddAccount
-                : null,
-            onAction: widget.canWrite && widget.allowNewAccounts
-                ? () => widget.onAccount(null)
-                : null,
-          ),
-        if (totals.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          Text(
-            showBalances
-                ? (_accountId.isEmpty ? l.financeScopeTotals : l.financeAccount)
-                : (!widget.showBalances || _projectKey.isNotEmpty
-                      ? l.financeProjectMovement
-                      : l.financeFilteredMovement),
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          Text(
-            l.financeViewTotalsDescription,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              for (final total in totals.values)
-                SizedBox(
-                  width: 280,
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            total.currency,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          if (widget.cashAvailable && showBalances)
-                            Text(
-                              '${widget.accounts.where((a) => a.currency == total.currency && (_accountId.isEmpty || a.id == _accountId)).every((a) => a.openingBalanceMinor != null) ? l.financeTotalBalance : l.financePlanRecordedChange}: ${sharedMoneyLabel(context, widget.accounts.where((a) => a.currency == total.currency && (_accountId.isEmpty || a.id == _accountId)).every((a) => a.openingBalanceMinor != null) ? (_accountId.isEmpty ? total.balanceMinor : total.accountBalances[_accountId] ?? BigInt.zero) : total.incomeMinor - total.expenseMinor, total.currency)}',
-                            ),
-                          Text(
-                            '${l.organizerIncome}: ${sharedMoneyLabel(context, total.incomeMinor, total.currency)}',
-                          ),
-                          Text(
-                            '${l.organizerExpense}: ${sharedMoneyLabel(context, total.expenseMinor, total.currency)}',
-                          ),
-                        ],
-                      ),
-                    ),
+              ),
+            if (widget.accountsAvailable &&
+                widget.accounts.isEmpty &&
+                widget.additionalAccountNames.isEmpty)
+              Text(l.financeNoAccounts),
+            for (final account in widget.accounts.where(
+              (a) => _accountId.isEmpty || a.id == _accountId,
+            ))
+              Card(
+                child: ListTile(
+                  onTap:
+                      widget.canWrite &&
+                          (widget.canEditAccount?.call(account) ?? true)
+                      ? () => widget.onAccount(account)
+                      : null,
+                  title: Text(
+                    [
+                      account.name,
+                      if (widget.accountLabels[account.id] case final label?)
+                        label,
+                    ].join(' · '),
+                  ),
+                  subtitle: Text(
+                    !widget.cashAvailable
+                        ? l.paymentIncompleteBalance
+                        : !showBalances
+                        ? (widget.accountLabels[account.id] ?? account.currency)
+                        : '${account.ownerAccountId == null ? l.financeJointAccount : _person(account.ownerAccountId)} · ${account.openingBalanceMinor == null ? l.financePlanRecordedChange : l.financeTotalBalance}: ${sharedMoneyLabel(context, totals[account.currency]?.accountBalances[account.id] ?? BigInt.from(account.openingBalanceMinor ?? 0), account.currency)}',
+                  ),
+                  trailing: IconButton(
+                    tooltip: l.financeAudit,
+                    onPressed: () => widget.onAudit(account.id),
+                    icon: const Icon(Icons.history, size: 20),
                   ),
                 ),
-            ],
-          ),
-        ],
-        if (widget.accounts.isNotEmpty ||
-            widget.additionalAccountNames.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          Text(
-            l.financeAccounts,
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          for (final account in widget.accounts.where(
-            (a) => _accountId.isEmpty || a.id == _accountId,
-          ))
-            Card(
-              child: ListTile(
-                onTap:
-                    widget.canWrite &&
-                        (widget.canEditAccount?.call(account) ?? true)
-                    ? () => widget.onAccount(account)
-                    : null,
-                title: Text(
-                  [
-                    account.name,
-                    if (widget.accountLabels[account.id] case final label?)
-                      label,
-                  ].join(' · '),
-                ),
-                subtitle: Text(
-                  !showBalances
-                      ? (widget.accountLabels[account.id] ?? account.currency)
-                      : widget.cashAvailable
-                      ? '${account.ownerAccountId == null ? l.financeJointAccount : _person(account.ownerAccountId)} · ${account.openingBalanceMinor == null ? l.financePlanRecordedChange : ''} ${sharedMoneyLabel(context, totals[account.currency]?.accountBalances[account.id] ?? BigInt.from(account.openingBalanceMinor ?? 0), account.currency)}'
-                      : l.paymentIncompleteBalance,
-                ),
-                trailing: IconButton(
-                  tooltip: l.financeAudit,
-                  onPressed: () => widget.onAudit(account.id),
-                  icon: const Icon(Icons.history, size: 20),
+              ),
+            for (final account in widget.additionalAccountNames.entries.where(
+              (a) => _accountId.isEmpty || a.key == _accountId,
+            ))
+              Card(
+                child: ListTile(
+                  title: Text(account.value),
+                  subtitle: Text(l.financeParentAccount),
                 ),
               ),
-            ),
-          for (final account in widget.additionalAccountNames.entries.where(
-            (a) => _accountId.isEmpty || a.key == _accountId,
-          ))
-            Card(
-              child: ListTile(
-                title: Text(account.value),
-                subtitle: Text(l.financeParentAccount),
-              ),
-            ),
-          const SizedBox(height: 24),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              if (widget.projectOptions.isNotEmpty)
-                _filter('project', l.financeProjectFilter, _projectKey, {
-                  '': l.financeAllProjects,
-                  '_none': l.financeSpaceOnly,
-                  ...widget.projectOptions,
-                }, (key) => _projectKey = key),
-              _filter('account', l.financeAccount, _accountId, {
-                '': l.financeAllAccounts,
-                for (final a in widget.accounts) a.id: a.name,
-                ...widget.additionalAccountNames,
-              }, (id) => _accountId = id),
-              _filter('person', l.financePayerRecipient, _personId, {
-                '': l.planningAllPeople,
-                ..._historicalPeople,
-              }, (id) => _personId = id),
-              _filter('author', l.financeEnteredBy, _authorId, {
-                '': l.planningAllPeople,
-                ..._historicalPeople,
-              }, (id) => _authorId = id),
-              _filter('status', l.financeStatus, _status, {
-                '': l.financeAllStatuses,
-                'posted': l.financePosted,
-                'planned': l.financePlanned,
-              }, (id) => _status = id),
-            ],
-          ),
-          const SizedBox(height: 24),
-          if (rows.isEmpty) Text(l.financeNoMatchingEntries),
-          LayoutBuilder(
-            builder: (context, constraints) =>
-                organizerUsesDesktopLayout(context)
-                ? _desktopTable(rows)
-                : constraints.maxWidth >= 850
-                ? _table(rows)
-                : Column(children: [for (final row in rows) _card(row)]),
-          ),
-        ],
+          ],
+        ),
       ],
     );
   }
 
-  DateTime _date(Object row) => switch (row) {
-    SharedFinanceEntry e => e.occurredAt,
+  Widget _flatSummary(
+    Map<String, SharedFinanceTotals> totals,
+    bool showBalances,
+  ) {
+    final l = context.l10n;
+    return Wrap(
+      spacing: 12,
+      runSpacing: 12,
+      children: [
+        for (final total in totals.values)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${total.currency} · ${l.financePosted}',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  if (widget.cashAvailable && showBalances)
+                    Text(
+                      '${widget.accounts.where((a) => a.currency == total.currency && (_accountId.isEmpty || a.id == _accountId)).every((a) => a.openingBalanceMinor != null) ? l.financeTotalBalance : l.financePlanRecordedChange}: ${sharedMoneyLabel(context, widget.accounts.where((a) => a.currency == total.currency && (_accountId.isEmpty || a.id == _accountId)).every((a) => a.openingBalanceMinor != null) ? (_accountId.isEmpty ? total.balanceMinor : total.accountBalances[_accountId] ?? BigInt.zero) : total.netMinor, total.currency)}',
+                    ),
+                  Text(
+                    '${l.organizerIncome}: ${sharedMoneyLabel(context, total.incomeMinor, total.currency)}',
+                  ),
+                  Text(
+                    '${l.organizerExpense}: ${sharedMoneyLabel(context, total.expenseMinor, total.currency)}',
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _rows(List<Object> rows) => LayoutBuilder(
+    builder: (context, constraints) => organizerUsesDesktopLayout(context)
+        ? _desktopTable(rows)
+        : constraints.maxWidth >= 850
+        ? _table(rows)
+        : Column(children: [for (final row in rows) _card(row)]),
+  );
+
+  Widget _periodDetails(List<FinancePeriodRecord> records, List<Object> rows) {
+    final ids = records.map((record) => (record.isTransfer, record.id)).toSet();
+    (bool, String) identity(Object row) =>
+        (row is SharedFinanceTransfer, _id(row));
+    final originals = rows.where((row) => ids.contains(identity(row))).toList();
+    final originalIds = originals.map(identity).toSet();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _rows(originals),
+        for (final record in records.where(
+          (r) => !originalIds.contains((r.isTransfer, r.id)),
+        ))
+          FinancePeriodRecordTile(record: record),
+      ],
+    );
+  }
+
+  DateTime? _displayDate(Object row) => switch (row) {
+    SharedFinanceEntry e =>
+      e.status == SharedFinanceStatus.planned
+          ? e.plannedAt ?? (e.hasPlanningMetadata ? null : e.occurredAt)
+          : e.paidAt ?? e.occurredAt,
     SharedFinanceTransfer t => t.occurredAt,
     _ => throw StateError('Unknown financial row'),
   };
+  DateTime _date(Object row) => _displayDate(row) ?? DateTime(0);
+  String _dateLabel(Object row) {
+    final date = _displayDate(row);
+    return date == null
+        ? context.l10n.financePlanUndatedEntry
+        : organizerDate(context, date);
+  }
+
   String _title(Object row) => switch (row) {
     SharedFinanceEntry e => e.title,
     SharedFinanceTransfer t => t.title,
@@ -573,7 +725,7 @@ class _SharedFinanceLedgerState extends State<SharedFinanceLedger> {
               ),
           Text(_amount(row), style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
-          Text('${organizerDate(context, _date(row))} · ${_typeStatus(row)}'),
+          Text('${_dateLabel(row)} · ${_typeStatus(row)}'),
           Text(_accountText(row)),
           Text(_personText(row)),
           Text('${context.l10n.financeEnteredBy}: ${_author(row)}'),
@@ -613,13 +765,9 @@ class _SharedFinanceLedgerState extends State<SharedFinanceLedger> {
     rows: [
       for (final row in rows)
         DesktopFinanceRow(
-          id: _id(row),
+          id: '${row is SharedFinanceTransfer ? 'transfer' : 'entry'}:${_id(row)}',
           title: _title(row),
-          date:
-              row is SharedFinanceEntry &&
-                  row.status == SharedFinanceStatus.planned
-              ? row.plannedAt
-              : _date(row),
+          date: _displayDate(row),
           typeStatus: _typeStatus(row),
           amount: _amount(row),
           amountMinor: switch (row) {
@@ -695,7 +843,7 @@ class _SharedFinanceLedgerState extends State<SharedFinanceLedger> {
         for (final row in rows)
           DataRow(
             cells: [
-              DataCell(Text(organizerDate(context, _date(row)))),
+              DataCell(Text(_dateLabel(row))),
               DataCell(
                 SizedBox(
                   width: 170,

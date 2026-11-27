@@ -233,7 +233,9 @@ class InviteCryptoRepository {
     var action =
         params['requestId'] as String? ??
         access.account.directory.reducer.crypto.randomId();
-    final created = await manager.serialize(scope, () async {
+    Future<Map<String, dynamic>?> prepare({
+      required bool checkedReaders,
+    }) => manager.serialize(scope, () async {
       final db = access.account.store.database,
           partition = access.account.store.partition;
       var saved = await db.rows(
@@ -270,12 +272,20 @@ class InviteCryptoRepository {
         payload = Map<String, dynamic>.from(draft['payload'] as Map);
         token = saved.single['token'] as String?;
       } else {
+        if (kind == 'create' && (params['role'] ?? 'member') != 'member') {
+          throw const CollaborationException('validation_error');
+        }
         Map<String, dynamic>? foregroundIntent;
         final own = await access.account.directory.requireFresh();
         final head = await access.currentHead(scope, online: true);
         final actor = head.member(access.account.directory.accountId);
         if (actor['manageKeys'] != true) {
           throw const CryptoAuthorityPending('scope_management_required');
+        }
+        if (kind == 'create' &&
+            !checkedReaders &&
+            head.members.any((m) => m['role'] == 'viewer')) {
+          return null;
         }
         payload = {
           'scopeId': scope,
@@ -299,6 +309,9 @@ class InviteCryptoRepository {
                 .firstOrNull;
             if (old == null) {
               throw const CryptoAuthorityPending('invitation_list_pending');
+            }
+            if (old['role'] != 'member') {
+              throw const CollaborationException('invitation_invalid');
             }
             recipient = Map<String, dynamic>.from(old['recipient'] as Map);
             role = old['role'];
@@ -400,6 +413,11 @@ class InviteCryptoRepository {
     });
     // The scope manager queue is deliberately not reentrant. Rotation starts
     // only after exact invitation creation has left that queue.
+    var created = await prepare(checkedReaders: false);
+    if (created == null) {
+      await manager.retireReadersBeforeInvitation(scope);
+      created = (await prepare(checkedReaders: true))!;
+    }
     final authorization = created['authorization'];
     if (authorization is Map) {
       final command =
@@ -811,6 +829,9 @@ class InviteCryptoRepository {
         actionKey: 'preauthorize-publish:${p['invitationId']}',
       );
       return _publishedInvitation(created, published);
+    }
+    if (p['role'] != 'member' || target['role'] != 'member') {
+      throw const CryptoAuthorityPending('invitation_invalid');
     }
     // Re-resolve current keys before disclosure. Directory-head-only changes are
     // allowed through their verified prefix; root/device replacement is not.
@@ -1496,6 +1517,9 @@ class InviteCryptoRepository {
     final proposed = Map<String, dynamic>.from(
       fresh.response['proposedMember'] as Map,
     );
+    if (command['payload']['role'] != 'member') {
+      throw const CryptoAuthorityPending('invitation_invalid');
+    }
     if (proposed['accountId'] != directory.accountId ||
         proposed['role'] != command['payload']['role'] ||
         !['none', 'read', 'write'].contains(proposed['financeRole']) ||
@@ -1705,7 +1729,10 @@ class InviteCryptoRepository {
       invitationAnchor: anchor,
     );
     final current = await scoped.currentHead(scopeId, online: true);
-    current.member(access.account.directory.accountId);
+    final membership = current.member(access.account.directory.accountId);
+    if (!const {'owner', 'member'}.contains(membership['role'])) {
+      throw const CryptoAuthorityPending('invitation_invalid');
+    }
     final activated = scoped.verifiedCandidateAncestor(
       status['activatedHeadHash'],
     );
@@ -1845,24 +1872,57 @@ class InviteCryptoRepository {
                 await cryptoSha256(CryptoJson.encode(invite.authorization)))) {
       throw const FormatException('crypto_invitation_bridge_binding');
     }
+    final command =
+        CryptoJson.decode(cryptoBase64(invite.authorization['commandBase64']))
+            as Map;
+    final p =
+        invite.legacyEvidence?.acceptancePayload ?? command['payload'] as Map;
+    final key = 'accept:$actionId';
+    final creatorHash = await cryptoSha256(
+      CryptoJson.encode(invite.authorization),
+    );
+    final saved = await access.account.store.database.rows(
+      'SELECT payload FROM crypto_invitation_drafts WHERE partition=? AND action_id=?',
+      [access.account.store.partition, key],
+    );
+    final previous = saved.isEmpty
+        ? null
+        : Map<String, dynamic>.from(
+            jsonDecode(saved.single['payload'] as String) as Map,
+          );
+    if (previous != null && previous['creatorProofHash'] != creatorHash) {
+      throw const FormatException('invitation_acceptance_changed');
+    }
+    if (p['role'] != 'member') {
+      if (previous == null || previous['role'] != p['role']) {
+        throw const CryptoAuthorityPending('invitation_invalid');
+      }
+      // An old acceptance may have reached the server before upgrade. The
+      // durable sender may reconcile its exact receipt but never deliver it.
+      return manager.serialize(
+        p['scopeId'],
+        () => manager.invitationCommand(
+          'crypto2.invitations.accept',
+          p['scopeId'],
+          previous,
+          actionKey: key,
+        ),
+      );
+    }
     final own = await access.account.directory.requireFresh();
     await trustCreatorFromDirectory(invite);
     await access.identities.requireVerified(
       invite.creator.accountId,
       access.identities.fingerprint(invite.creator),
     );
-    final command =
-        CryptoJson.decode(cryptoBase64(invite.authorization['commandBase64']))
-            as Map;
-    final p =
-        invite.legacyEvidence?.acceptancePayload ?? command['payload'] as Map;
+    if (!access.account.directory.isCurrent()) {
+      throw const CryptoAuthorityPending('crypto_stale_identity');
+    }
     var payload = <String, dynamic>{
       'scopeId': p['scopeId'],
       'invitationId': p['invitationId'],
       'tokenHash': p['tokenHash'],
-      'creatorProofHash': await cryptoSha256(
-        CryptoJson.encode(invite.authorization),
-      ),
+      'creatorProofHash': creatorHash,
       'role': p['role'],
       'expiresAt': p['expiresAt'],
       'membershipHeadHash': p['membershipHeadHash'],
@@ -1892,19 +1952,8 @@ class InviteCryptoRepository {
         CryptoJson.encode(invite.authorization),
       ],
     );
-    final key = 'accept:$actionId';
-    final saved = await access.account.store.database.rows(
-      'SELECT payload FROM crypto_invitation_drafts WHERE partition=? AND action_id=?',
-      [access.account.store.partition, key],
-    );
-    if (saved.isNotEmpty) {
-      payload = Map<String, dynamic>.from(
-        jsonDecode(saved.single['payload'] as String) as Map,
-      );
-      if (payload['creatorProofHash'] !=
-          await cryptoSha256(CryptoJson.encode(invite.authorization))) {
-        throw const FormatException('invitation_acceptance_changed');
-      }
+    if (previous != null) {
+      payload = previous;
     } else {
       await access.account.store.database.execute(
         'INSERT INTO crypto_invitation_drafts VALUES(?,?,?,NULL)',

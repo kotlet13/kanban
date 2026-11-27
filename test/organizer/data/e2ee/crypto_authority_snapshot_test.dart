@@ -40,15 +40,18 @@ void main() {
     return {'direct': operation, 'params': params};
   }
 
-  CryptoAuthoritySnapshot snapshot({CryptoAuthorityRead? override}) =>
-      CryptoAuthoritySnapshot(
-        read: override ?? read,
-        serverId: 'server',
-        accountId: 'account',
-        deviceId: 'device',
-        isValid: () async => valid,
-        onMutation: () => mutations++,
-      );
+  CryptoAuthoritySnapshot snapshot({
+    CryptoAuthorityRead? override,
+    String? singleScopeId,
+  }) => CryptoAuthoritySnapshot(
+    read: override ?? read,
+    serverId: 'server',
+    accountId: 'account',
+    deviceId: 'device',
+    singleScopeId: singleScopeId,
+    isValid: () async => valid,
+    onMutation: () => mutations++,
+  );
 
   setUp(() {
     calls.clear();
@@ -62,6 +65,125 @@ void main() {
       entry('crypto2.scope.lifecycle.baseline', {'scopeId': 'child'}),
     ]);
   });
+
+  test(
+    'single-scope content reads select the same scope account-first or head-first',
+    () async {
+      for (final accountFirst in [true, false]) {
+        calls.clear();
+        final selectors = <Map<String, dynamic>>[];
+        final batch = snapshot(
+          singleScopeId: 'child',
+          override: (operation, params) {
+            if (operation == 'crypto2.authority.snapshot')
+              selectors.add(params);
+            return read(operation, params);
+          },
+        );
+        final requests = [
+          entry(status, {}),
+          entry(head, {'scopeId': 'child'}),
+        ];
+        for (final item in accountFirst ? requests : requests.reversed) {
+          expect(await batch.call(item['operation'], item['params']), {
+            'signed': 'original',
+          });
+        }
+        expect(selectors, [
+          {
+            'scopeId': 'child',
+            'includeChildren': false,
+            'accountAfterGeneration': 0,
+          },
+        ]);
+        expect(calls, ['capabilities', 'crypto2.authority.snapshot']);
+      }
+    },
+  );
+
+  test(
+    'single-scope prefetch keeps catalog, parent and missing proof reads exact',
+    () async {
+      final batch = snapshot(singleScopeId: 'child');
+      for (final item in [
+        entry('crypto2.scopes.catalog', {'limit': 50}),
+        entry(head, {'scopeId': 'parent'}),
+      ]) {
+        expect(
+          await batch.call(item['operation'], item['params']),
+          containsPair('direct', item['operation']),
+        );
+      }
+      expect(await batch.call(head, {'scopeId': 'child'}), {
+        'signed': 'original',
+      });
+      expect(await batch.call(head, {'scopeId': 'child', 'headHash': 'old'}), {
+        'direct': head,
+        'params': {'scopeId': 'child', 'headHash': 'old'},
+      });
+      expect(calls, [
+        'crypto2.scopes.catalog',
+        head,
+        'capabilities',
+        'crypto2.authority.snapshot',
+        head,
+      ]);
+    },
+  );
+
+  test(
+    'single-scope prefetch rechecks after a write and propagates revocation',
+    () async {
+      final first = snapshot(singleScopeId: 'child');
+      expect(await first.call(head, {'scopeId': 'child'}), {
+        'signed': 'original',
+      });
+      await first.call('crypto2.account.scopeObservation.put', {});
+      expect(mutations, 1);
+      final next = snapshot(
+        singleScopeId: 'child',
+        override: (operation, params) async {
+          if (operation == 'crypto2.authority.snapshot') {
+            calls.add(operation);
+            expect(params['scopeId'], 'child');
+            throw const CollaborationApiException('permission_revoked');
+          }
+          return read(operation, params);
+        },
+      );
+      await expectLater(
+        next.call(status, {}),
+        throwsA(
+          isA<CollaborationApiException>().having(
+            (error) => error.code,
+            'code',
+            'permission_revoked',
+          ),
+        ),
+      );
+      expect(calls, [
+        'capabilities',
+        'crypto2.authority.snapshot',
+        'crypto2.account.scopeObservation.put',
+        'capabilities',
+        'crypto2.authority.snapshot',
+      ]);
+    },
+  );
+
+  test(
+    'single-scope prefetch falls back when the server lacks the bundle',
+    () async {
+      advertised = false;
+      final batch = snapshot(singleScopeId: 'child');
+      expect(await batch.call(status, {}), containsPair('direct', status));
+      expect(await batch.call(head, {'scopeId': 'child'}), {
+        'direct': head,
+        'params': {'scopeId': 'child'},
+      });
+      expect(calls, ['capabilities', status, head]);
+    },
+  );
 
   test(
     'account and space children use two requests through exact read route',

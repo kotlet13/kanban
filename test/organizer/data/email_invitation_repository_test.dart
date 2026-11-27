@@ -22,6 +22,7 @@ class EmailServer extends FakeServer {
   bool changeIdentityAfterPreview = false;
   int credentialRequests = 0;
   String? recipient, scopeId;
+  String invitationRole = 'member';
   String get token => '${cryptoPreview ? 'fhi4' : 'fhi2'}_${'a' * 64}';
   final invitationId = newSharedId();
   int registerCalls = 0, acceptCalls = 0, previewCalls = 0;
@@ -30,7 +31,7 @@ class EmailServer extends FakeServer {
     'scopeId': scopeId,
     'recipientUsername': '',
     'recipientEmail': 'synthetic@example.invalid',
-    'role': 'member',
+    'role': invitationRole,
     'expiresAt': 4102444800,
     'contractVersion': cryptoPreview ? 4 : 2,
     if (cryptoPreview) ...{
@@ -51,6 +52,30 @@ class EmailServer extends FakeServer {
     Map<String, Object?> params,
     String? bearer,
   ) async {
+    if (operation == 'invitations.preview') {
+      if (acceptCalls > 0) {
+        throw const CollaborationApiException('invitation_invalid');
+      }
+      return {
+        'scope': scopes[scopeId],
+        'invitation': {
+          ...invitation,
+          'recipientUsername': 'bob',
+          'contractVersion': 1,
+        },
+      };
+    }
+    if (operation == 'invitations.accept') {
+      acceptCalls++;
+      members[scopeId]!['bob'] = invitationRole;
+      if (loseAccept) {
+        loseAccept = false;
+        throw const CollaborationException('network');
+      }
+      return {
+        'scope': {...scopes[scopeId]!, 'role': invitationRole},
+      };
+    }
     if (operation == 'auth.login') credentialRequests++;
     if (operation == 'capabilities') {
       final caps = await super.call(operation, params, bearer);
@@ -208,6 +233,53 @@ void main() {
       expect(pending.value?.invitationId, server.invitationId);
       expect(server.acceptCalls, 0);
       expect(server.registerCalls, 0);
+    },
+  );
+
+  test(
+    'read-only token cannot register or accept on an older server',
+    () async {
+      server.invitationRole = 'viewer';
+      final repo = await open('retired-recipient', MemorySessionStore());
+      await expectLater(
+        repo.registerWithInvitation(
+          serverUrl: 'https://synthetic.invalid/kanboard',
+          invitationToken: server.token,
+          username: 'bob',
+          name: 'Synthetic',
+          password: 'synthetic-password',
+        ),
+        failure('invitation_invalid'),
+      );
+      server.recipient = 'bob';
+      await login(repo, 'bob');
+      await expectLater(
+        repo.acceptInvitation(server.token),
+        failure('invitation_invalid'),
+      );
+      expect(server.registerCalls, 0);
+      expect(server.acceptCalls, 0);
+    },
+  );
+  test(
+    'legacy viewer stays blocked and a reviewed member can reconcile a consumed token',
+    () async {
+      final repo = await open('legacy-recipient', MemorySessionStore());
+      await login(repo, 'bob');
+      final token = 'fhi1_${'b' * 64}';
+      server.invitationRole = 'viewer';
+      await expectLater(
+        repo.acceptInvitation(token),
+        failure('invitation_invalid'),
+      );
+      expect(server.acceptCalls, 0);
+      server.invitationRole = 'member';
+      server.loseAccept = true;
+      await expectLater(repo.acceptInvitation(token), failure('network'));
+      expect(server.acceptCalls, 1);
+      await repo.acceptInvitation(token);
+      expect(server.acceptCalls, 2);
+      expect(repo.state.scopes.single.id, server.scopeId);
     },
   );
 

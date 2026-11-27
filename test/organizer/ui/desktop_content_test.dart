@@ -233,6 +233,13 @@ void main() {
         width: 500,
         scale: 2,
       );
+      await tester.tap(find.text('All entries'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('shared-finance-accounts')),
+      );
+      await tester.tap(find.byKey(const ValueKey('shared-finance-accounts')));
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('desktop-finance-table')),
         findsOneWidget,
@@ -242,7 +249,12 @@ void main() {
         findsNothing,
       );
       expect(find.text('Total balance'), findsNothing);
-      final auditButton = find.byTooltip('Change history').first;
+      final auditButton = find
+          .descendant(
+            of: find.byKey(const ValueKey('shared-finance-accounts')),
+            matching: find.byTooltip('Change history'),
+          )
+          .first;
       await tester.ensureVisible(auditButton);
       await tester.tap(auditButton);
       await tester.pumpAndSettle();
@@ -371,7 +383,11 @@ void main() {
         find.byKey(const ValueKey('desktop-project-selected-project')),
         findsOneWidget,
       );
-      await tester.tap(find.byTooltip('Edit project'));
+      // Wide mode renders a card menu and a detail menu for the same project.
+      await tester.tap(find.byKey(ValueKey('project-menu-${project.id}')).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit project'));
+      await tester.pumpAndSettle();
       expect(actions.projects.single, same(project));
       await pumpContent(tester, page(), width: 500, scale: 2);
       expect(

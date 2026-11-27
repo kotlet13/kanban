@@ -322,6 +322,7 @@ void main() {
       transport ?? FakeTransport(server),
       store,
       contentRouteGuard: const SyntheticContentRouteGuard(),
+      cryptoRouter: SyntheticLegacyRouter(),
     );
     await repo.initialize();
     repositories.add(repo);
@@ -500,7 +501,9 @@ void main() {
     server.members[scope]!['bob'] = 'viewer';
     await b.syncNow();
     expect(b.state.blockedCount, 1);
-    expect(b.state.scopes.single.role, SharedRole.viewer);
+    expect(b.state.scopes.single.revoked, isTrue);
+    expect(b.state.data.containsKey(scope), isFalse);
+    expect(await b.exportUnsentWork(), contains('Draft'));
     await expectLater(
       b.createShoppingList(scopeId: scope, title: 'Denied'),
       throwsA(code('changes_blocked')),
@@ -841,10 +844,7 @@ void main() {
       server.members[scope]!['alice'] = 'viewer';
       await a.syncNow();
       expect(a.state.blockedCount, 1);
-      expect(
-        a.state.dataForScope(scope).shoppingLists.single.title,
-        'Lost ACK candidate',
-      );
+      expect(a.state.dataForScope(scope).shoppingLists, isEmpty);
       server.members[scope]!['alice'] = 'owner';
       await a.syncNow();
       await a.resumeBlockedChanges(scope);

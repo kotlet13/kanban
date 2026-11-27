@@ -190,6 +190,12 @@ void main() {
               id: 'allowed',
               name: 'Home',
               kind: SharedScopeKind.household,
+              role: SharedRole.member,
+            ),
+            const SharedScope(
+              id: 'retired-reader',
+              name: 'Old sharing',
+              kind: SharedScopeKind.household,
               role: SharedRole.viewer,
             ),
             const SharedScope(
@@ -208,7 +214,7 @@ void main() {
             ),
           ],
           data: {
-            for (final id in ['allowed', 'revoked', 'blocked'])
+            for (final id in ['allowed', 'retired-reader', 'revoked', 'blocked'])
               id: SharedScopeData(
                 events: [
                   SharedEvent(

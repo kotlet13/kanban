@@ -38,7 +38,7 @@ SharedScope project(int i, {bool archived = false}) => SharedScope(
   id: 'project-$i',
   name: 'Project $i',
   kind: SharedScopeKind.project,
-  role: SharedRole.viewer,
+  role: SharedRole.member,
   parentScopeId: 'secret-parent',
   parentScopeKind: SharedScopeKind.organization,
   archived: archived,
@@ -400,7 +400,12 @@ void main() {
         organization,
         child('owned'),
         child('inherited', role: SharedRole.member, accessSource: 'space'),
-        child('direct', role: SharedRole.viewer, parent: 'secret-parent'),
+        child('direct', role: SharedRole.member, parent: 'secret-parent'),
+        child(
+          'retired-reader',
+          role: SharedRole.viewer,
+          parent: 'secret-parent',
+        ),
         child('standalone-owned', parent: 'hidden-parent'),
       ];
       await pump(
@@ -419,6 +424,7 @@ void main() {
       expect(choice('standalone-owned'), findsNothing);
       expect(choice('inherited'), findsOneWidget);
       expect(choice('direct'), findsOneWidget);
+      expect(choice('retired-reader'), findsNothing);
       expect(find.text('secret-parent'), findsNothing);
       expect(find.text('hidden-parent'), findsNothing);
       await tap(tester, choice('inherited'));
@@ -455,7 +461,7 @@ void main() {
             child('needle-foreign', role: SharedRole.member),
             child(
               'needle-direct',
-              role: SharedRole.viewer,
+              role: SharedRole.member,
               parent: 'secret-parent',
             ),
             child('unrelated'),
@@ -498,7 +504,6 @@ void main() {
       name: 'Private parent name',
       kind: SharedScopeKind.organization,
       role: SharedRole.viewer,
-      revoked: true,
     );
     await pump(
       tester,

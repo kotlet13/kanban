@@ -7,9 +7,11 @@ import 'package:kanban/organizer/data/collaboration_database.dart';
 import 'package:kanban/organizer/data/garden_repository.dart';
 import 'package:kanban/organizer/data/garden_storage.dart';
 import 'package:kanban/organizer/domain/garden_models.dart';
+import 'package:kanban/organizer/domain/collaboration_models.dart';
 import 'package:kanban/organizer/presentation/garden/garden_canvas.dart';
 import 'package:kanban/organizer/presentation/garden/garden_editor.dart';
 import 'package:kanban/organizer/presentation/garden/garden_page.dart';
+import 'package:kanban/organizer/presentation/garden/garden_playground.dart';
 import 'package:kanban/organizer/state/garden_provider.dart';
 import 'organizer_ui_test.dart'
     show
@@ -17,6 +19,7 @@ import 'organizer_ui_test.dart'
         mobileTab,
         MemoryOrganizerStorage,
         HouseholdFixtureController;
+import 'sharing_ui_fixture.dart';
 
 void main() {
   Future<GardenRepository> repository(WidgetTester tester) async {
@@ -72,127 +75,91 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> save(WidgetTester tester, GardenRepository repo) async {
-    final width = find.byKey(const ValueKey('garden-width-meters'));
-    if (width.evaluate().isNotEmpty &&
-        tester.widget<TextFormField>(width).controller!.text.isEmpty) {
-      await tester.enterText(width, '10');
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-height-meters')),
-        '8',
-      );
-    }
+  Finder field(String key) => find.descendant(
+    of: find.byKey(ValueKey(key)),
+    matching: find.byType(TextFormField),
+  );
+
+  Future<void> tapAndWrite(
+    WidgetTester tester,
+    GardenRepository repo,
+    Finder target,
+  ) async {
+    await tester.ensureVisible(target);
     await tester.runAsync(() async {
-      await tester.tap(find.byKey(const ValueKey('garden-save')));
-      // Reload is queued after the button's mutation (including a rejected
-      // stale save), so this awaits SQL completion without wall-clock guesses.
+      await tester.tap(target);
       await repo.reload();
     });
     await tester.pumpAndSettle();
   }
 
   testWidgets(
-    'garden form saves notes and area, reopens from storage, and deletes',
+    'inline garden details autosave, reopen from storage, and delete',
     (tester) async {
       final repo = await repository(tester);
       await pump(tester, repo);
       await tester.tap(find.text('Nov vrt'));
       await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-name')),
-        'Zelenjavni vrt',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-notes')),
-        'Zalij zvečer.',
-      );
-      await tester.ensureVisible(find.byKey(const ValueKey('garden-add-area')));
-      await tester.tap(find.byKey(const ValueKey('garden-add-area')));
+      expect(repo.snapshot.gardens, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('garden-details')));
       await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-area-label')),
-        'Paradižniki',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-area-number-0')),
-        '90',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-area-number-2')),
-        '20',
-      );
-      await tester.tap(find.byKey(const ValueKey('garden-area-save')));
-      await tester.pumpAndSettle();
-      expect(
-        find.text(
-          'Območje mora v celoti ostati znotraj skice. Zmanjšaj velikost ali popravi položaj.',
-        ),
-        findsOneWidget,
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-area-number-2')),
-        '10',
-      );
-      await tester.tap(find.byKey(const ValueKey('garden-area-save')));
-      await tester.pumpAndSettle();
-      await save(tester, repo);
-      final stored = await tester.runAsync(repo.storage.read);
-      expect(stored!.gardens.single.name, 'Zelenjavni vrt');
+      await tester.enterText(field('garden-name'), 'Zelenjavni vrt');
+      await tester.enterText(field('garden-width-meters'), '10');
+      await tester.enterText(field('garden-height-meters'), '8');
+      await tester.enterText(field('garden-notes'), 'Zalij zvečer.');
+      await tapAndWrite(tester, repo, find.text('Končano'));
+      expect(find.byType(GardenEditor), findsOneWidget);
+      final stored = (await tester.runAsync(repo.storage.read))!;
+      expect(stored.gardens.single.name, 'Zelenjavni vrt');
       expect(stored.gardens.single.widthMeters, 10);
       expect(stored.gardens.single.heightMeters, 8);
       expect(stored.gardens.single.notes, 'Zalij zvečer.');
-      expect(stored.gardens.single.areas.single.label, 'Paradižniki');
-      expect(
-        stored.gardens.single.areas.single.x +
-            stored.gardens.single.areas.single.width,
-        1,
-      );
-      await tester.tap(find.text('Zelenjavni vrt'));
+      await tapAndWrite(tester, repo, find.byIcon(Icons.arrow_back));
+      await tester.tap(find.text('Zelenjavni vrt').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('garden-edit-layout')));
+      await tester.tap(find.byKey(const ValueKey('garden-details')));
       await tester.pumpAndSettle();
-      expect(find.byType(GardenEditor), findsOneWidget);
       expect(find.text('Zalij zvečer.'), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-notes')),
-        'Obrezano.',
-      );
-      await save(tester, repo);
+      await tester.enterText(field('garden-notes'), 'Obrezano.');
+      await tapAndWrite(tester, repo, find.text('Končano'));
       expect(repo.snapshot.gardens.single.notes, 'Obrezano.');
+      await tapAndWrite(tester, repo, find.byIcon(Icons.arrow_back));
+      // Keep the dialog's awaiting delete continuation in the real SQL zone.
       await tester.runAsync(() => tester.tap(find.byTooltip('Izbriši')));
       await tester.pumpAndSettle();
-      await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('garden-confirm-delete')));
-        await Future<void>.value();
-        await repo.reload();
-      });
-      await tester.pumpAndSettle();
+      await tapAndWrite(
+        tester,
+        repo,
+        find.byKey(const ValueKey('garden-confirm-delete')),
+      );
       expect((await tester.runAsync(repo.storage.read))!.gardens, isEmpty);
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'back preserves unsaved draft until explicit discard, without writing',
+    'invalid new garden field stays recoverable until explicit discard without writing',
     (tester) async {
       final repo = await repository(tester);
       await pump(tester, repo, width: 320);
       await tester.tap(find.text('Nov vrt'));
       await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-name')),
-        'Osnutek',
-      );
+      await tester.tap(find.byKey(const ValueKey('garden-details')));
+      await tester.pumpAndSettle();
+      await tester.enterText(field('garden-name'), '');
       await tester.tap(find.byIcon(Icons.arrow_back));
       await tester.pumpAndSettle();
       expect(find.text('Neshranjene spremembe'), findsOneWidget);
       await tester.tap(find.text('Nadaljuj urejanje'));
       await tester.pumpAndSettle();
-      expect(find.text('Osnutek'), findsOneWidget);
+      expect(
+        tester.widget<TextFormField>(field('garden-name')).controller!.text,
+        isEmpty,
+      );
       expect(repo.snapshot.gardens, isEmpty);
       await tester.tap(find.byIcon(Icons.arrow_back));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('garden-discard')));
+      await tester.tap(find.text('Zavrzi spremembe'));
       await tester.pumpAndSettle();
       expect(find.byType(GardenEditor), findsNothing);
       expect(repo.snapshot.gardens, isEmpty);
@@ -201,7 +168,7 @@ void main() {
   );
 
   testWidgets(
-    'stale garden save keeps the draft and preserves the newer record',
+    'stale autosave preserves pending text and the newer stored garden',
     (tester) async {
       final repo = await repository(tester);
       await tester.runAsync(
@@ -210,22 +177,22 @@ void main() {
       await pump(tester, repo);
       await tester.tap(find.text('Vrt').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('garden-edit-layout')));
+      await tester.tap(find.byKey(const ValueKey('garden-details')));
       await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-notes')),
-        'Moj osnutek',
-      );
+      await tester.enterText(field('garden-notes'), 'Moj osnutek');
       await tester.runAsync(
         () => repo.updateGarden(
           repo.snapshot.gardens.single.copyWith(notes: 'Novejši zapis'),
         ),
       );
-      await save(tester, repo);
+      await tester.pump(const Duration(milliseconds: 351));
+      await tester.runAsync(repo.reload);
+      await tester.pumpAndSettle();
       expect(find.byType(GardenEditor), findsOneWidget);
       expect(find.text('Moj osnutek'), findsOneWidget);
       expect(repo.snapshot.gardens.single.notes, 'Novejši zapis');
-      expect(find.textContaining('Osnutek je še odprt.'), findsOneWidget);
+      final l = AppLocalizations.of(tester.element(find.byType(GardenEditor)))!;
+      expect(find.text(l.gardenPlayConflict), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -332,6 +299,9 @@ void main() {
           height: height,
           gardenRepository: repo,
           localSpacesController: HouseholdFixtureController(),
+          collaborationController: SharingUiController(
+            initial: CollaborationState(),
+          ),
         );
         await mobileTab(tester, 'Vrt');
         expect(find.byType(GardenPage), findsOneWidget);
@@ -359,17 +329,17 @@ void main() {
             find.text(locale == 'sl' ? 'Nov vrt' : 'New garden'),
           );
           await tester.pumpAndSettle();
-          await tester.ensureVisible(
-            find.byKey(const ValueKey('garden-canvas')),
-          );
+          await tester.ensureVisible(find.byType(GardenPlayground));
           await tester.pumpAndSettle();
-          expect(find.byType(GardenCanvas), findsOneWidget);
+          expect(find.byType(GardenPlayground), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.ensureVisible(
-            find.byKey(const ValueKey('garden-add-area')),
+            find.byKey(const ValueKey('garden-details')),
           );
-          await tester.tap(find.byKey(const ValueKey('garden-add-area')));
+          await tester.tap(find.byKey(const ValueKey('garden-details')));
           await tester.pumpAndSettle();
+          expect(field('garden-notes'), findsOneWidget);
+          expect(repo.snapshot.gardens, isEmpty);
           expect(tester.takeException(), isNull);
         });
       }

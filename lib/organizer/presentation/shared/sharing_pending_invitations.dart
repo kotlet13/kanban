@@ -468,6 +468,9 @@ class _PendingInvitationsState extends ConsumerState<_PendingInvitations>
                         invitation: invitation,
                         compact: invitation.contractVersion == 4,
                       ),
+                      if (invitation.contractVersion != 4 &&
+                          invitation.role != SharedRole.member)
+                        Text(context.l10n.sharingRetiredInvitation),
                       if (invitation.awaitingApproval) ...[
                         const SizedBox(height: 12),
                         Text(context.l10n.cryptoInvitationPendingKeys),
@@ -477,7 +480,10 @@ class _PendingInvitationsState extends ConsumerState<_PendingInvitations>
                         key: ValueKey(
                           'accept-pending-${invitation.invitationId ?? invitation.scopeId}',
                         ),
-                        onPressed: _busy
+                        onPressed:
+                            _busy ||
+                                invitation.contractVersion != 4 &&
+                                    invitation.role != SharedRole.member
                             ? null
                             : () => _accept(invitation, token),
                         icon: const Icon(Icons.check),

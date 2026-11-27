@@ -38,7 +38,7 @@ void validateSharedPayload(
     return;
   }
   if (type == SharedRecordType.garden) {
-    if (payload['version'] == 3 && version < 6) {
+    if (const [3, 4].contains(payload['version']) && version < 6) {
       throw const CollaborationException('client_upgrade_required');
     }
     if (version < 4 ||
@@ -288,7 +288,7 @@ int sharedPayloadContractVersion(String type, Map payload) =>
     : type == 'idea'
     ? (payload['version'] == 2 ? 6 : 5)
     : type == 'garden'
-    ? (payload['version'] == 3 ? 6 : 4)
+    ? (const [3, 4].contains(payload['version']) ? 6 : 4)
     : type == 'householdPerson' ||
           payload.containsKey('phases') ||
           payload.containsKey('timer')

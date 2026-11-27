@@ -1,3 +1,4 @@
+import '../../diagnostics/notification_open_timing.dart';
 import 'dart:convert';
 
 import '../../domain/collaboration_models.dart';
@@ -247,8 +248,14 @@ class CryptoBusinessNotifications {
       throw const FormatException('crypto_notification_target');
     }
     final domain = cryptoRecordDomain(type);
-    await context.pullVerified(scope as String, domain);
-    final row = await context.record(scope, domain, id as String, type: type);
+    await NotificationOpenTiming.measure(
+      NotificationTimingStage.verifiedContent,
+      () => context.pullVerified(scope as String, domain),
+    );
+    final row = await NotificationOpenTiming.measure(
+      NotificationTimingStage.readProjection,
+      () => context.record(scope as String, domain, id as String, type: type),
+    );
     if (row == null) return null;
     if (row['type'] != type) {
       throw const FormatException('crypto_notification_target_type');

@@ -263,15 +263,18 @@ extension CollaborationFinanceActions on CollaborationRepository {
       'SELECT data,finance_blocked FROM scopes WHERE partition=? AND id=?',
       [partition, scopeId],
     );
-    if (rows.isEmpty ||
-        SharedScope.fromJson(
-          CollaborationRepository._map(rows.first['data']),
-        ).revoked) {
+    final scope = rows.isEmpty
+        ? null
+        : await database.resolveCachedParent(
+            partition,
+            SharedScope.fromJson(
+              CollaborationRepository._map(rows.single['data']),
+            ),
+          );
+    if (scope == null || !scope.canRead) {
       throw const CollaborationException('permission_revoked');
     }
-    if (SharedScope.fromJson(
-      CollaborationRepository._map(rows.first['data']),
-    ).archived) {
+    if (scope.archived) {
       throw const CollaborationException('scope_archived');
     }
     final policy = await _cachedFinancePolicy(partition, scopeId);
@@ -399,7 +402,7 @@ extension CollaborationFinanceActions on CollaborationRepository {
       };
       final accountScopeId = payload['accountScopeId'];
       if (accountScopeId != null) {
-        final sourceScope = await _financeStoredScope(partition, scopeId);
+        final sourceScope = await _storedScope(partition, scopeId);
         if (!_organizationFinanceSupported ||
             sourceScope?.kind != SharedScopeKind.project ||
             sourceScope?.parentSpaceId != accountScopeId) {
@@ -416,7 +419,7 @@ extension CollaborationFinanceActions on CollaborationRepository {
                       previous?['accountId'] == a.id),
         );
         if (!choiceMatches) {
-          final parent = await _financeStoredScope(
+          final parent = await _storedScope(
             partition,
             accountScopeId as String,
           );
@@ -446,7 +449,7 @@ extension CollaborationFinanceActions on CollaborationRepository {
       }
       final projectId = payload['projectId'];
       if (type == SharedFinanceRecordType.financeEntry && projectId != null) {
-        final sourceScope = await _financeStoredScope(partition, scopeId);
+        final sourceScope = await _storedScope(partition, scopeId);
         final project = await database.rows(
           "SELECT id FROM records WHERE partition=? AND scope_id=? AND id=? AND type='project' AND deleted=0",
           [partition, scopeId, projectId],
@@ -590,7 +593,7 @@ extension CollaborationFinanceActions on CollaborationRepository {
     await _fetchFinancePolicy(session, epoch, scopeId);
     await refreshLocal();
     _checkEpoch(epoch);
-    return _cachedFinancePolicy(session.profile.partition, scopeId);
+    return state.financePolicyForScope(scopeId);
   }
 
   Future<List<SharedFinanceAuditEntry>> financeAudit({
@@ -617,7 +620,11 @@ extension CollaborationFinanceActions on CollaborationRepository {
       scopeId,
     );
     _checkEpoch(epoch);
-    if (!current.canRead || current.revision != policy.revision) {
+    final scope = await _storedScope(session.profile.partition, scopeId);
+    _checkEpoch(epoch);
+    if (scope?.canRead != true ||
+        !current.canRead ||
+        current.revision != policy.revision) {
       throw const CollaborationException('finance_forbidden');
     }
     return List.unmodifiable(
@@ -645,7 +652,7 @@ extension CollaborationFinanceActions on CollaborationRepository {
       ownerAccountId: ownerAccountId,
     );
     await _editFinance(scopeId, (p) async {
-      final scope = await _financeStoredScope(p, scopeId);
+      final scope = await _storedScope(p, scopeId);
       if (_organizationFinanceSupported &&
           scope?.kind == SharedScopeKind.project &&
           scope?.parentSpaceId != null) {

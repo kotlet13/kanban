@@ -367,13 +367,27 @@ extension CollaborationSyncActions on CollaborationRepository {
     if (!resumePayments) {
       return _performSync(resumePayments: false, manual: manual);
     }
+    final running = _coordinatorRunning;
+    if (running != null && _coordinatorIdentity != backgroundSyncIdentity) {
+      final epoch = _epoch;
+      // A new account waits for the old worker to release its resources, but
+      // must neither inherit its result nor lose its own synchronization demand.
+      return () async {
+        try {
+          await running;
+        } catch (_) {
+          // The old caller retains the failure under its original identity.
+        }
+        _checkEpoch(epoch);
+        await syncNow(resumePayments: resumePayments, manual: manual);
+      }();
+    }
     _coordinatorDemand = true;
     _coordinatorManual = _coordinatorManual || manual;
-    final running = _coordinatorRunning;
     if (running != null) return running;
     final done = Completer<void>();
     _coordinatorRunning = done.future;
-    final identity = backgroundSyncIdentity;
+    final identity = _coordinatorIdentity = backgroundSyncIdentity;
     () async {
       try {
         while (_coordinatorDemand &&
@@ -391,6 +405,7 @@ extension CollaborationSyncActions on CollaborationRepository {
         _coordinatorDemand = false;
         _coordinatorManual = false;
         _coordinatorRunning = null;
+        _coordinatorIdentity = null;
       }
     }();
     return done.future;
@@ -434,7 +449,14 @@ extension CollaborationSyncActions on CollaborationRepository {
               ? SyncFailureStage.accountCheck
               : SyncFailureStage.preflight,
         );
-        authorityReuse.invalidate();
+        // A failed delivery is not evidence of changed access. Keep the last
+        // verified state through an outage/backoff without clearing the error,
+        // advancing the cursor or admitting any new authority. Unknown or
+        // malformed failures still retire evidence; explicit denials also
+        // invalidate in the transport before reaching this boundary.
+        if (!isCollaborationAvailabilityFailure(error)) {
+          authorityReuse.invalidate();
+        }
         _lastErrorWasProbe = _coordinatorProbePhase;
         _lastError = error is CollaborationException
             ? error
@@ -995,11 +1017,14 @@ extension CollaborationSyncActions on CollaborationRepository {
       );
     }
     return CryptoCapabilityDiscovery.withSync(
-      () => _syncNow(
-        resumePayments: resumePayments,
-        manual: manual,
-        changes: changes,
-        retainedFailures: retainedFailures,
+      () => ShoppingUploadSyncPass.run(
+        session,
+        () => _syncNow(
+          resumePayments: resumePayments,
+          manual: manual,
+          changes: changes,
+          retainedFailures: retainedFailures,
+        ),
       ),
       transport: transport,
       session: session,
@@ -1190,6 +1215,14 @@ extension CollaborationSyncActions on CollaborationRepository {
           if (cryptoPendingIds.any((id) => !isSharedUuid(id))) {
             throw const CollaborationException('invalid_response');
           }
+          for (final scope in scopes.where(
+            (s) => s.retiredReader && !cryptoPendingIds.contains(s.id),
+          )) {
+            revokedIds.add(scope.id);
+          }
+          scopes.removeWhere(
+            (s) => s.retiredReader && revokedIds.contains(s.id),
+          );
           await _reconcileTerminalTaskConflicts(session, epoch);
           await database.transaction(() async {
             _checkEpoch(epoch);
@@ -2621,14 +2654,8 @@ extension CollaborationSyncActions on CollaborationRepository {
       final conflict = rows.single,
           scope = conflict['scope_id'] as String,
           id = conflict['record_id'] as String;
-      final scopes = await database.rows(
-        'SELECT data FROM scopes WHERE partition=? AND id=?',
-        [profile.partition, scope],
-      );
-      if (scopes.length != 1 ||
-          !SharedScope.fromJson(
-            CollaborationRepository._map(scopes.single['data']),
-          ).canRead) {
+      final current = await _storedScope(profile.partition, scope);
+      if (current?.canRead != true) {
         throw const CollaborationException('permission_revoked');
       }
       final records = await database.rows(

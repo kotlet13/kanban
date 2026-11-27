@@ -3,7 +3,8 @@ part of 'crypto_business_router.dart';
 // The full catalog and already-visible target path deliberately share these
 // authenticated projection rules. Cached rows select work, never authority.
 extension CryptoVisibleTaskScope on CryptoBusinessSession {
-  Future<({Map<String, dynamic>? value, bool pending})> _projectScopeForRead(
+  Future<({Map<String, dynamic>? value, bool pending, bool denied})>
+  _projectScopeForRead(
     Map<String, dynamic> scope,
     Map<String, Map<String, dynamic>> descriptors, {
     bool allowBootstrap = true,
@@ -24,19 +25,30 @@ extension CryptoVisibleTaskScope on CryptoBusinessSession {
       type: 'scopeMetadata',
     );
     if (metadata == null && !allowBootstrap) {
-      return (value: null, pending: false);
+      return (value: null, pending: false, denied: false);
     }
+    Future<bool> retired(VerifiedScopeHead head) async =>
+        head.member(account.directory.accountId)['role'] == 'viewer' &&
+        !await access.hasProjectLeadership(
+          head,
+          account.directory.accountId,
+          parentScopeId: scope['parentScopeId'] as String?,
+        );
     if (metadata == null) {
       try {
-        await access.currentHead(scope['id'] as String, online: true);
+        final initial = await access.currentHead(
+          scope['id'] as String,
+          online: true,
+        );
+        if (await retired(initial)) {
+          return (value: null, pending: false, denied: true);
+        }
       } on CollaborationException catch (error) {
         if (error.code != 'crypto_scope_head_missing') rethrow;
-        // Catalog absence of a head is discovery, not authority to synthesize
-        // a policy/name or revoke retained local records. P7 handles the
-        // explicit legacy migration; an unrelated new origin can proceed.
         return (
           value: local.isNotEmpty ? {...local, 'blocked': true} : null,
           pending: true,
+          denied: false,
         );
       }
       await pullVerified(scope['id'] as String, 'content');
@@ -56,7 +68,51 @@ extension CryptoVisibleTaskScope on CryptoBusinessSession {
     final descriptor = await _verifiedScopeDescriptor(scope['id'] as String);
     descriptors[scope['id'] as String] = descriptor;
     final head = await access.currentHead(scope['id'] as String);
+    if (await retired(head)) {
+      return (value: null, pending: false, denied: true);
+    }
     final member = head.member(account.directory.accountId);
+    final reader = member['role'] == 'viewer';
+    var inheritedMember =
+        descriptor['kind'] == 'project' &&
+        descriptor['accessPolicyVersion'] == 3 &&
+        local['accessSource'] == 'spaceMembership';
+    if (inheritedMember) {
+      // Inherited approvals name the parent. An explicit signed invitation in
+      // this project supersedes a former dependency on parent membership.
+      final own = account.directory.accountId;
+      final intents = head.body['membershipIntents'] as List? ?? const [];
+      inheritedMember = !intents.any(
+        (intent) =>
+            intent['accountId'] == own && intent['acceptanceProofHash'] != null,
+      );
+      if (inheritedMember) {
+        final marker =
+            (head.body['invitationPreauthorizations'] as List? ?? const [])
+                .where(
+                  (m) =>
+                      m['accountId'] == own &&
+                      m['invitationScopeId'] == head.scopeId,
+                )
+                .firstOrNull;
+        if (marker != null) {
+          // Preparation alone cannot turn inherited access into a direct grant.
+          // This exact anchor is promoted only after verified recipient consent.
+          final anchor = await db.rows(
+            "SELECT authorization FROM crypto_membership_intents WHERE partition=? AND scope_id=? AND intent_id=? AND state='invitationScopeAnchor'",
+            [p, head.scopeId, marker['invitationId']],
+          );
+          if (anchor.length == 1 &&
+              anchor.single['authorization'] is List &&
+              await cryptoSha256(
+                    (anchor.single['authorization'] as List).cast<int>(),
+                  ) ==
+                  marker['preauthorizationProofHash']) {
+            inheritedMember = false;
+          }
+        }
+      }
+    }
     final roots = await cryptoProjectRootCandidates(
       database: db,
       partition: p,
@@ -93,6 +149,19 @@ extension CryptoVisibleTaskScope on CryptoBusinessSession {
         'kind': descriptor['kind'],
         'projectRootId': rootId,
         'role': member['role'],
+        'organizationLeader':
+            reader ||
+            (descriptor['kind'] == 'organization' &&
+                (member['role'] == 'owner' ||
+                    (descriptor['leaderAccountIds'] as List?)?.contains(
+                          account.directory.accountId,
+                        ) ==
+                        true)),
+        'accessSource': reader
+            ? 'leadership'
+            : inheritedMember
+            ? 'spaceMembership'
+            : 'direct',
         // A fresh verified head/membership supersedes a cached access denial.
         // Pending discovery above must retain the old denial; a local deletion
         // is deliberately not cleared here.
@@ -110,6 +179,7 @@ extension CryptoVisibleTaskScope on CryptoBusinessSession {
         'metadataRevision': metadata == null ? 0 : _localRevision(metadata),
       },
       pending: false,
+      denied: false,
     );
   }
 

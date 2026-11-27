@@ -13,8 +13,8 @@ import 'package:kanban/organizer/presentation/garden/garden_planting_form.dart';
 import 'package:kanban/organizer/presentation/garden/garden_scene_view.dart';
 import 'package:kanban/organizer/state/garden_provider.dart';
 import 'package:kanban/organizer/state/local_spaces_provider.dart';
-import 'package:kanban/organizer/presentation/editor_actions.dart';
-import 'garden_season_ui_test.dart' show GardenUiController;
+import 'package:kanban/organizer/presentation/garden/garden_playground.dart';
+import 'garden_season_ui_test.dart' show GardenUiController, openBedDetails;
 
 String id(int n) => 'eeeeeeee-eeee-4eee-8eee-${n.toString().padLeft(12, '0')}';
 Garden illustratedGarden() => Garden(
@@ -201,42 +201,34 @@ void main() {
     },
   );
   testWidgets(
-    'scene bed history and harvest remain draft through scene/layout switching until save',
+    'inline bed harvest autosaves and retains the previous season history',
     (tester) async {
-      final garden = illustratedGarden(),
-          controller = GardenUiController(illustratedGarden());
+      final controller = GardenUiController(illustratedGarden());
       await host(
         tester,
         ProviderScope(
           overrides: [gardenProvider.overrideWith(() => controller)],
-          child: GardenEditor(garden: garden, startInScene: true),
+          child: GardenEditor(garden: controller.garden),
         ),
       );
-      await tester.tap(find.byKey(ValueKey('garden-scene-bed-${id(10)}')));
-      await tester.pumpAndSettle();
+      expect(controller.saved, isNull);
+      await openBedDetails(tester, 'Paradižnik');
       expect(find.text('Krompir lani'), findsOneWidget);
       final harvest = find.byKey(ValueKey('garden-harvest-${id(200)}'));
       await tester.ensureVisible(harvest);
       await tester.tap(harvest);
       await tester.pumpAndSettle();
-      expect(controller.saved, isNull);
-      expect(find.text('Pobrano'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.close).first);
-      await tester.pumpAndSettle();
-      final scene = tester.widget<GardenSceneView>(
-        find.byType(GardenSceneView),
-      );
       expect(
-        scene.garden.seasonForYear(2026)!.plantings.first.harvested,
+        controller.saved!.seasonForYear(2026)!.plantings.first.harvested,
         isTrue,
       );
-      await tester.tap(find.byKey(const ValueKey('garden-edit-layout')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('garden-open-scene')));
-      await tester.pumpAndSettle();
+      expect(
+        controller.saved!.seasonForYear(2025)!.plantings.single.crop,
+        'Krompir lani',
+      );
       expect(
         tester
-            .widget<GardenSceneView>(find.byType(GardenSceneView))
+            .widget<GardenPlayground>(find.byType(GardenPlayground))
             .garden
             .seasonForYear(2026)!
             .plantings
@@ -244,23 +236,15 @@ void main() {
             .harvested,
         isTrue,
       );
-      await tester.tap(find.byKey(const ValueKey('garden-save')));
-      await tester.pumpAndSettle();
-      expect(
-        controller.saved?.seasonForYear(2026)!.plantings.first.harvested,
-        isTrue,
-      );
-      expect(
-        controller.saved?.seasons.first.plantings.single.crop,
-        'Krompir lani',
-      );
+      expect(find.byKey(const ValueKey('garden-save')), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
   testWidgets(
-    'open scene becomes read-only on local archive and deletion, preserving history access',
+    'single-screen local archive keeps reading and deletion hides the garden',
     (tester) async {
-      final garden = illustratedGarden();
-      final controller = ScopedGardenUiController(garden);
+      final garden = illustratedGarden(),
+          controller = ScopedGardenUiController(illustratedGarden());
       final spaces = GardenLocalSpacesController();
       final container = ProviderContainer(
         overrides: [
@@ -275,38 +259,25 @@ void main() {
         tester,
         UncontrolledProviderScope(
           container: container,
-          child: GardenEditor(garden: garden, startInScene: true),
+          child: GardenEditor(garden: garden),
         ),
       );
       expect(
-        tester
-            .widget<EditorSaveButton>(find.byKey(const ValueKey('garden-save')))
-            .onPressed,
-        isNotNull,
+        tester.widget<GardenPlayground>(find.byType(GardenPlayground)).canEdit,
+        isTrue,
       );
       spaces.archive();
       await tester.pumpAndSettle();
       expect(
-        tester
-            .widget<EditorSaveButton>(find.byKey(const ValueKey('garden-save')))
-            .onPressed,
-        isNull,
+        tester.widget<GardenPlayground>(find.byType(GardenPlayground)).canEdit,
+        isFalse,
       );
-      expect(find.byKey(const ValueKey('garden-edit-layout')), findsNothing);
-      await tester.tap(find.byKey(ValueKey('garden-scene-bed-${id(10)}')));
-      await tester.pumpAndSettle();
+      await openBedDetails(tester, 'Paradižnik');
       expect(find.text('Krompir lani'), findsOneWidget);
       expect(find.byKey(ValueKey('garden-harvest-${id(200)}')), findsNothing);
-      await tester.tap(find.byIcon(Icons.close).first);
-      await tester.pumpAndSettle();
       spaces.remove();
       await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<EditorSaveButton>(find.byKey(const ValueKey('garden-save')))
-            .onPressed,
-        isNull,
-      );
+      expect(find.byType(GardenPlayground), findsNothing);
       expect(controller.saved, isNull);
       expect(tester.takeException(), isNull);
     },
@@ -433,7 +404,7 @@ void main() {
     expect(selected?.id, id(10));
   });
   testWidgets(
-    'invalid in-progress physical size never feeds NaN or zero into either canvas',
+    'invalid inline size stays editable and never reaches the rendered garden',
     (tester) async {
       final controller = GardenUiController(illustratedGarden());
       await host(
@@ -443,25 +414,29 @@ void main() {
           child: GardenEditor(garden: controller.garden),
         ),
       );
-      final field = find.byKey(const ValueKey('garden-width-meters'));
+      await tester.tap(find.byKey(const ValueKey('garden-details')));
+      await tester.pumpAndSettle();
+      final field = find.descendant(
+        of: find.byKey(const ValueKey('garden-width-meters')),
+        matching: find.byType(TextFormField),
+      );
       await tester.ensureVisible(field);
       await tester.enterText(field, 'NaN');
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-      await tester.tap(find.byKey(const ValueKey('garden-open-scene')));
+      await tester.pump(const Duration(milliseconds: 351));
       await tester.pumpAndSettle();
       expect(
         tester
-            .widget<GardenSceneView>(find.byType(GardenSceneView))
+            .widget<GardenPlayground>(find.byType(GardenPlayground))
             .garden
             .widthMeters,
         8,
       );
-      expect(tester.takeException(), isNull);
-      await tester.tap(find.byKey(const ValueKey('garden-save')));
-      await tester.pumpAndSettle();
       expect(controller.saved, isNull);
-      expect(find.byType(GardenSceneView), findsNothing);
+      await tester.tap(find.text('Končano'));
+      await tester.pumpAndSettle();
+      expect(find.text('NaN'), findsOneWidget);
+      expect(find.byKey(const ValueKey('garden-width-meters')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
   for (final configuration in [
@@ -470,7 +445,7 @@ void main() {
     (1280.0, 800.0, 1.0, Brightness.dark, 'en'),
   ]) {
     testWidgets(
-      'fullscreen scene responsive render ${configuration.$1}/${configuration.$3}/${configuration.$5}',
+      'single-screen editor responsive render ${configuration.$1}/${configuration.$3}/${configuration.$5}',
       (tester) async {
         final capture = Platform.environment['JIVIE_GARDEN_CAPTURE'];
         if (capture != null) {
@@ -514,7 +489,7 @@ void main() {
           locale: configuration.$5,
         );
         expect(tester.takeException(), isNull);
-        expect(find.byType(GardenSceneView), findsOneWidget);
+        expect(find.byType(GardenPlayground), findsOneWidget);
         if (capture != null) {
           await tester.runAsync(() async {
             final boundary =

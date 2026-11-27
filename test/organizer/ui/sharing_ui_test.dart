@@ -446,7 +446,7 @@ void main() {
   });
 
   testWidgets(
-    'viewer and revoked access cannot edit; revoked cached contents hidden',
+    'retired viewer and revoked member cannot see cached shopping',
     (tester) async {
       final controller = SharingUiController(
         initial: CollaborationState(
@@ -456,13 +456,9 @@ void main() {
         ),
       );
       await pumpSharing(tester, controller);
-      await openSharedShopping(tester);
-      expect(find.text('Samo za branje'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Mleko za skupno gospodinjstvo'), findsNothing);
       expect(find.byKey(const ValueKey('shopping-item-field')), findsNothing);
-      expect(
-        tester.widget<Checkbox>(find.byType(Checkbox).first).onChanged,
-        isNull,
-      );
       controller.replace(
         CollaborationState(
           session: sharingSession(),

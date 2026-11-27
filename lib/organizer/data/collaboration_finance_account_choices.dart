@@ -3,18 +3,6 @@ part of 'collaboration_repository.dart';
 /// Account choices are a separate sanitized projection. Project-only members
 /// never need the parent scope, its members, or its ledger snapshot in storage.
 extension CollaborationFinanceAccountChoices on CollaborationRepository {
-  Future<SharedScope?> _financeStoredScope(String partition, String id) async {
-    final rows = await database.rows(
-      'SELECT data FROM scopes WHERE partition=? AND id=?',
-      [partition, id],
-    );
-    return rows.isEmpty
-        ? null
-        : SharedScope.fromJson(
-            CollaborationRepository._map(rows.single['data']),
-          );
-  }
-
   Future<void> _clearFinanceAccountChoices(String partition, String scopeId) =>
       database.execute('DELETE FROM local_meta WHERE name=?', [
         'finance_account_choices:$partition:$scopeId',
@@ -25,7 +13,7 @@ extension CollaborationFinanceAccountChoices on CollaborationRepository {
     String scopeId,
   ) async {
     if (!_organizationFinanceSupported) return const [];
-    final scope = await _financeStoredScope(partition, scopeId);
+    final scope = await _storedScope(partition, scopeId);
     final policy = await _cachedFinancePolicy(partition, scopeId);
     if (scope == null ||
         scope.revoked ||
@@ -248,7 +236,7 @@ extension CollaborationFinanceAccountChoices on CollaborationRepository {
     bool deferChangedAccess = false,
   }) async {
     final partition = session.profile.partition;
-    final scope = await _financeStoredScope(partition, scopeId);
+    final scope = await _storedScope(partition, scopeId);
     if (scope == null ||
         scope.revoked ||
         scope.deleted ||
@@ -290,7 +278,7 @@ extension CollaborationFinanceAccountChoices on CollaborationRepository {
       _checkEpoch(epoch);
       if (syncLease) await _validLease(partition);
       _checkEpoch(epoch);
-      final currentScope = await _financeStoredScope(partition, scopeId);
+      final currentScope = await _storedScope(partition, scopeId);
       final policy = await _cachedFinancePolicy(partition, scopeId);
       if (generation != await _financeAccessGeneration(partition, scopeId) ||
           currentScope?.revoked != false ||

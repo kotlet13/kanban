@@ -613,6 +613,10 @@ class AppLocalizationsSl extends AppLocalizations {
       'Dejanje ni uspelo. Preveri povezavo in poskusi znova.';
 
   @override
+  String get sharingRetiredInvitation =>
+      'To povabilo je bilo izdano za bralca. Za članstvo prosi za novo povabilo.';
+
+  @override
   String get sharingInvalidInvite =>
       'Povabilo ni veljavno, je poteklo ali je že porabljeno.';
 
@@ -2056,6 +2060,10 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get backupPrepare => 'Pripravi šifrirano kopijo';
+
+  @override
+  String get backupPrepareFailed =>
+      'Iz podatkov na tej napravi ni bilo mogoče pripraviti šifrirane kopije.';
 
   @override
   String get backupPick => 'Izberi šifrirano kopijo';
@@ -5819,4 +5827,406 @@ class AppLocalizationsSl extends AppLocalizations {
   @override
   String get syncHeldPreviousReasonCaution =>
       'Oznaka vzroka, ohranjena pri prejšnji zadržani zahtevi, opisuje takratni poskus. Sama ne potrjuje trenutnega vzroka ali tega, da zahtevana posodobitev zaščite še ni končana.';
+
+  @override
+  String get pushNoticeGeneric => 'Novo obvestilo';
+
+  @override
+  String get pushNoticeOpenDetails => 'Odprite Jivie za ogled podrobnosti.';
+
+  @override
+  String get pushNoticeTaskAssigned => 'Dodeljeno vam je opravilo';
+
+  @override
+  String get pushNoticeTaskCreated => 'Dodano opravilo';
+
+  @override
+  String get pushNoticeTaskUpdated => 'Opravilo spremenjeno';
+
+  @override
+  String get pushNoticeTaskCompleted => 'Opravilo zaključeno';
+
+  @override
+  String get pushNoticeTaskDeleted => 'Opravilo izbrisano';
+
+  @override
+  String get pushNoticeEventAssigned => 'Dodeljen vam je dogodek';
+
+  @override
+  String get pushNoticeEventCreated => 'Dodan dogodek';
+
+  @override
+  String get pushNoticeEventUpdated => 'Dogodek spremenjen';
+
+  @override
+  String get pushNoticeEventDeleted => 'Dogodek izbrisan';
+
+  @override
+  String get pushNoticeProjectCreated => 'Dodan projekt';
+
+  @override
+  String get pushNoticeProjectUpdated => 'Projekt spremenjen';
+
+  @override
+  String get pushNoticeProjectDeleted => 'Projekt izbrisan';
+
+  @override
+  String get pushNoticeShoppingListCreated => 'Dodan nakupovalni seznam';
+
+  @override
+  String get pushNoticeShoppingListUpdated => 'Nakupovalni seznam spremenjen';
+
+  @override
+  String get pushNoticeShoppingListDeleted => 'Nakupovalni seznam izbrisan';
+
+  @override
+  String get pushNoticeShoppingItemCreated =>
+      'Dodan izdelek na nakupovalni seznam';
+
+  @override
+  String get pushNoticeShoppingItemUpdated => 'Izdelek na seznamu spremenjen';
+
+  @override
+  String get pushNoticeShoppingItemChecked => 'Izdelek označen kot kupljen';
+
+  @override
+  String get pushNoticeShoppingItemDeleted => 'Izdelek odstranjen s seznama';
+
+  @override
+  String get pushNoticeIdeaCreated => 'Dodana ideja';
+
+  @override
+  String get pushNoticeIdeaUpdated => 'Ideja spremenjena';
+
+  @override
+  String get pushNoticeIdeaDeleted => 'Ideja izbrisana';
+
+  @override
+  String get pushNoticeFinanceAccountCreated => 'Dodan finančni račun';
+
+  @override
+  String get pushNoticeFinanceAccountUpdated => 'Finančni račun spremenjen';
+
+  @override
+  String get pushNoticeFinanceAccountDeleted => 'Finančni račun izbrisan';
+
+  @override
+  String get pushNoticeFinanceEntryCreated => 'Dodan finančni vnos';
+
+  @override
+  String get pushNoticeFinanceEntryUpdated => 'Finančni vnos spremenjen';
+
+  @override
+  String get pushNoticeFinanceEntryDeleted => 'Finančni vnos izbrisan';
+
+  @override
+  String get pushNoticePersonalFinanceEntryCreated => 'Dodan finančni vnos';
+
+  @override
+  String get pushNoticePersonalFinanceEntryUpdated =>
+      'Finančni vnos spremenjen';
+
+  @override
+  String get pushNoticePersonalFinanceEntryDeleted => 'Finančni vnos izbrisan';
+
+  @override
+  String get pushNoticeFinanceTransferCreated => 'Dodan prenos med računi';
+
+  @override
+  String get pushNoticeFinanceTransferUpdated => 'Prenos med računi spremenjen';
+
+  @override
+  String get pushNoticeFinanceTransferDeleted => 'Prenos med računi izbrisan';
+
+  @override
+  String get pushNoticeReminderDue => 'Opomnik';
+
+  @override
+  String get pushNoticeInvitationAccepted => 'Povabilo sprejeto';
+
+  @override
+  String get pushNoticeMemberJoined => 'Nov član prostora';
+
+  @override
+  String get reminderNoticeTask => 'Opomnik za opravilo';
+
+  @override
+  String get reminderNoticeTaskDue => 'Rok opravila';
+
+  @override
+  String get reminderNoticeTaskBeforeDue => 'Opomnik pred rokom opravila';
+
+  @override
+  String get reminderNoticeEvent => 'Opomnik za dogodek';
+
+  @override
+  String get reminderNoticeEventStart => 'Začetek dogodka';
+
+  @override
+  String get reminderNoticeFinance => 'Finančni opomnik';
+
+  @override
+  String get reminderNoticeSnoozed => 'Odloženi opomnik';
+
+  @override
+  String get financeOverviewTitle => 'Pregled';
+
+  @override
+  String get financeOverviewList => 'Vsi zapisi';
+
+  @override
+  String get financeOverviewPlanning => 'Načrt in računi';
+
+  @override
+  String get financeOverviewFilters => 'Filtri';
+
+  @override
+  String get financeOverviewAccounts => 'Računi';
+
+  @override
+  String get financeOverviewIncome => 'Prihodki';
+
+  @override
+  String get financeOverviewExpense => 'Odhodki';
+
+  @override
+  String get financeOverviewHelp => 'Razlaga pregleda';
+
+  @override
+  String get financeOverviewHelpBody =>
+      'Pregled zajema šest mesecev nazaj, izbrani mesec in šest mesecev naprej. Pogled Celo leto zajame vseh dvanajst mesecev izbranega leta. Odpri mesec za posamezne zapise ali strni leto za njegov povzetek. Letni povzetek upošteva samo prikazane mesece.\n\nPrihodki in odhodki vključujejo knjižene in datirane načrtovane vnose. Načrtovani del je prikazan posebej; mesečna pravila lahko prispevajo ocene, ki še niso shranjeni vnosi. Vnosi brez datuma so ločeni.\n\nKončno stanje vključuje začetna stanja računov in vse znane denarne premike do konca obdobja. Za odprta in prihodnja obdobja ali ob vključenih načrtovanih premikih je označeno kot pričakovano. Brez popolnih podatkov ali ustreznih začetnih stanj je prikazana neto sprememba obdobja, ne stanje računa.\n\nPrenosi med računi niso prihodek ali odhodek. Valute so vedno prikazane ločeno.';
+
+  @override
+  String get financeOverviewPrevious => 'Prejšnjih šest mesecev';
+
+  @override
+  String get financeOverviewNext => 'Naslednjih šest mesecev';
+
+  @override
+  String get financeOverviewCurrent => 'Tekoči mesec';
+
+  @override
+  String get financeOverviewClosing => 'Končno stanje';
+
+  @override
+  String get financeOverviewExpectedClosing => 'Pričakovano stanje';
+
+  @override
+  String get financeOverviewNetChange => 'Neto sprememba';
+
+  @override
+  String get financeOverviewExpectedNetChange => 'Pričakovana neto sprememba';
+
+  @override
+  String get financeOverviewPlannedPart => 'Od tega načrtovano';
+
+  @override
+  String get financeOverviewIncomplete => 'Nepopoln pregled';
+
+  @override
+  String get financeOverviewUndated => 'Brez datuma';
+
+  @override
+  String get financeOverviewEmptyMonth => 'V tem mesecu ni zapisov.';
+
+  @override
+  String get financeOverviewPartialYear => 'Prikazani meseci';
+
+  @override
+  String get financeOverviewEstimate => 'Ocena iz mesečnega pravila';
+
+  @override
+  String get financeOverviewDetailsHelp => 'Stanje, promet in načrt';
+
+  @override
+  String get financeOverviewUnknownBalance => 'Stanje ni na voljo';
+
+  @override
+  String get financeOverviewRollingRange => '±6 mesecev';
+
+  @override
+  String get financeOverviewCalendarYear => 'Celo leto';
+
+  @override
+  String get financeOverviewPreviousYear => 'Prejšnje leto';
+
+  @override
+  String get financeOverviewNextYear => 'Naslednje leto';
+
+  @override
+  String get financeOverviewCurrentYear => 'Tekoče leto';
+
+  @override
+  String get gardenPlayDefaultName => 'Moj vrt';
+
+  @override
+  String get gardenPlayExplore => 'Razišči';
+
+  @override
+  String get gardenPlayDraw => 'Greda';
+
+  @override
+  String get gardenPlayPlant => 'Posadi';
+
+  @override
+  String get gardenPlayDrawHint => 'Povleci po vrtu za novo gredo.';
+
+  @override
+  String get gardenPlayPlantHint =>
+      'Dotakni se grede za rastlino ali povleci za vrsto.';
+
+  @override
+  String get gardenPlayExploreHint =>
+      'Dotakni se grede ali rastline. Izbrano premakni s potegom.';
+
+  @override
+  String get gardenPlaySaved => 'Shranjeno na napravi';
+
+  @override
+  String get gardenPlaySaving => 'Shranjujem …';
+
+  @override
+  String get gardenPlayUntouched => 'Nariši svojo prvo gredo';
+
+  @override
+  String get gardenPlayPending => 'Spremembe še niso shranjene';
+
+  @override
+  String get gardenPlayRetry => 'Poskusi shraniti znova';
+
+  @override
+  String get gardenPlayRedo => 'Uveljavi znova';
+
+  @override
+  String get gardenPlayDetails => 'Podrobnosti';
+
+  @override
+  String get gardenPlayDone => 'Končano';
+
+  @override
+  String get gardenPlayPlan => 'Načrtujem';
+
+  @override
+  String get gardenPlayPlantedToday => 'Posajeno danes';
+
+  @override
+  String get gardenPlayPlantHere => 'Postavi na sredino';
+
+  @override
+  String get gardenPlayAddBed => 'Dodaj gredo na sredino';
+
+  @override
+  String get gardenPlayCollection => 'Moj vrtnarski dnevnik';
+
+  @override
+  String get gardenPlayFirstBed => 'Prva greda';
+
+  @override
+  String get gardenPlayFirstPlant => 'Prva zasaditev';
+
+  @override
+  String get gardenPlayFirstHarvest => 'Prva košara';
+
+  @override
+  String get gardenPlayVariety => 'Pisan vrt';
+
+  @override
+  String get gardenPlayVarietyHint => 'Tri različne posajene kulture';
+
+  @override
+  String get gardenPlayAchievementLocked => 'Še raste';
+
+  @override
+  String get gardenPlayAchievementUnlocked => 'Doseženo';
+
+  @override
+  String get gardenPlayNextBed => 'Začni z gredo. Potegni po praznem vrtu.';
+
+  @override
+  String get gardenPlayNextPlant => 'Tvoja greda čaka na prvo rastlino.';
+
+  @override
+  String get gardenPlayNextHarvest =>
+      'Vrt raste. Zabeleži pridelek, ko ga pobereš.';
+
+  @override
+  String get gardenPlayGrowing => 'Tvoj vrt ima svojo zgodbo.';
+
+  @override
+  String get gardenPlayCollectionEmpty =>
+      'Tu se zbirajo kulture, ki jih označiš kot dejansko posajene.';
+
+  @override
+  String get gardenPlaySavedHelp =>
+      'Vsaka zaključena poteza se shrani na napravo. Skupni vrt se usklajuje v ozadju. Razveljavitev shrani novo spremembo.';
+
+  @override
+  String get gardenPlayUnavailable =>
+      'Ta vrt v trenutnem prostoru ni več dostopen.';
+
+  @override
+  String get gardenPlayConflict =>
+      'Vrt se je med urejanjem spremenil. Tvoje spremembe so ohranjene; samodejno shranjevanje je ustavljeno.';
+
+  @override
+  String get gardenPlayReload => 'Odpri zadnjo shranjeno različico';
+
+  @override
+  String get gardenPlayDiscardBody =>
+      'Neshranjene spremembe bodo zavržene. Želiš nadaljevati?';
+
+  @override
+  String get gardenPlayNewSeason => 'Dodaj leto';
+
+  @override
+  String get gardenPlayCopySeason => 'Kopiraj kot načrt';
+
+  @override
+  String get gardenPlayNoPlantSelected =>
+      'Izberi kulturo in jo postavi na gredo.';
+
+  @override
+  String get gardenPlayAppearance => 'Vrt se ob dosežkih razcveti.';
+
+  @override
+  String get gardenPlayPlantCount => 'Zasaditve';
+
+  @override
+  String get gardenPlayRow => 'Vrsta';
+
+  @override
+  String get gardenPlayPoint => 'Rastlina';
+
+  @override
+  String get gardenPlayPlanHelp =>
+      'Načrt ostane načrtovan. »Posajeno danes« zabeleži današnji datum.';
+
+  @override
+  String get gardenPlayAutosaveDetails => 'Veljavni vnosi se shranijo sproti.';
+
+  @override
+  String get gardenPlayGeometryShared =>
+      'Razpored gred je skupen vsem letom; zasaditve so ločene po sezonah.';
+
+  @override
+  String get gardenPlayDuplicate => 'Podvoji gredo';
+
+  @override
+  String get gardenPlayCopySuffix => 'kopija';
+
+  @override
+  String get gardenPlayCustomYear => 'Leto sezone';
+
+  @override
+  String get gardenPlayInvalidField =>
+      'Popravi označeni vnos, preden nadaljuješ.';
+
+  @override
+  String get gardenPlayPlanNotice => 'Načrt zasaditve';
+
+  @override
+  String get gardenPlayAdded => 'Zasaditev dodana';
+
+  @override
+  String get gardenPlayHarvestRecorded => 'Pridelek zabeležen';
 }

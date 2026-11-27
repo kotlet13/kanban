@@ -332,7 +332,7 @@ void main() {
     expiresAt: DateTime.utc(2030),
   );
 
-  Future<String> bindPrivate({SharedRole role = SharedRole.owner}) async {
+  Future<String> bindPrivate() async {
     final partition = profile.partition,
         workspace = 'private:${profile.partition}';
     await db.execute('INSERT INTO accounts(partition,profile) VALUES(?,?)', [
@@ -347,7 +347,7 @@ void main() {
           id: privateScopeId,
           name: 'Private Personal',
           kind: SharedScopeKind.personal,
-          role: role,
+          role: SharedRole.owner,
         ).toJson(),
       ),
     ]);
@@ -450,9 +450,13 @@ void main() {
   });
 
   test(
-    'bound Personal viewer cannot complete even without a UI callback',
+    'bound Personal with a retired reader role cannot complete even without a UI callback',
     () async {
-      final workspace = await bindPrivate(role: SharedRole.viewer);
+      final workspace = await bindPrivate();
+      await db.execute(
+        "UPDATE scopes SET data=json_set(data,'\$.role','viewer') WHERE partition=? AND id=?",
+        [profile.partition, privateScopeId],
+      );
       final before = await db.rows('SELECT * FROM records');
       await expectLater(
         spaces.setTaskCompleted(

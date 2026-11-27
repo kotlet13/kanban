@@ -120,11 +120,7 @@ final class VerifiedInheritedInvitationAdmission {
         .firstOrNull;
     // Existing direct ownership and membership are retained. A direct viewer
     // acquires the member access already authorized by the signed parent.
-    final role = old?['role'] == 'owner'
-        ? 'owner'
-        : old?['role'] == 'member' || current['role'] != 'viewer'
-        ? 'member'
-        : 'viewer';
+    final role = old?['role'] == 'owner' ? 'owner' : 'member';
     final archived =
         state['ownArchived'] == true || state['inheritedArchived'] == true;
     final directory = await access.currentMemberDirectory(
@@ -156,10 +152,10 @@ final class VerifiedInheritedInvitationAdmission {
         'role': role,
         'financeRole': !policy.enabled
             ? 'none'
-            : role == 'viewer' || archived
+            : archived
             ? 'read'
             : 'write',
-        'manageKeys': role != 'viewer',
+        'manageKeys': true,
       }),
       parentDescriptor: Map.unmodifiable(descriptor),
       childDescriptor: Map.unmodifiable(childDescriptor),
@@ -214,7 +210,7 @@ final class VerifiedInheritedInvitationAdmission {
       );
     }
     if (admitted == null ||
-        !const {'owner', 'member', 'viewer'}.contains(current['role']) ||
+        !const {'owner', 'member'}.contains(current['role']) ||
         [
           'rootSigningKeyBase64',
           'rootEncryptionKeyBase64',
@@ -230,7 +226,11 @@ final class VerifiedInheritedInvitationAdmission {
   List<Map<String, dynamic>> get members =>
       [
         for (final existing in source.members)
-          if (existing['accountId'] != recipientAccountId)
+          if (existing['accountId'] != recipientAccountId &&
+              (existing['role'] != 'viewer' ||
+                  (liveAccess['members'] as List).any(
+                    (m) => m['accountId'] == existing['accountId'],
+                  )))
             Map<String, dynamic>.from(existing),
         Map<String, dynamic>.from(member),
       ]..sort(

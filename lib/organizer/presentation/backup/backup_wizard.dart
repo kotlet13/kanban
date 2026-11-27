@@ -56,7 +56,10 @@ class _BackupWizardState extends ConsumerState<BackupWizard> {
     super.dispose();
   }
 
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(
+    Future<void> Function() action, {
+    bool preparingExport = false,
+  }) async {
     setState(() {
       _busy = true;
       _error = null;
@@ -66,7 +69,7 @@ class _BackupWizardState extends ConsumerState<BackupWizard> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = _message(e);
+          _error = _message(e, preparingExport: preparingExport);
           if (e is CollaborationException && e.code == 'backup_stale') {
             _preview = null;
             _targetRevision = null;
@@ -80,8 +83,18 @@ class _BackupWizardState extends ConsumerState<BackupWizard> {
     }
   }
 
-  String _message(Object e) {
+  String _message(Object e, {required bool preparingExport}) {
     final l = context.l10n;
+    if (preparingExport &&
+        (e is FormatException ||
+            e is CollaborationException &&
+                const {
+                  'backup_auth_failed',
+                  'backup_invalid',
+                  'backup_unsupported',
+                }.contains(e.code))) {
+      return l.backupPrepareFailed;
+    }
     if (e is BackupFileTooLarge) return l.backupTooLarge;
     if (e is CollaborationException) {
       return switch (e.code) {
@@ -411,6 +424,7 @@ class _BackupWizardState extends ConsumerState<BackupWizard> {
                         : widget.restore
                         ? _restore
                         : _save,
+                    preparingExport: !widget.restore && _preview == null,
                   ),
             child: Text(
               _preview == null

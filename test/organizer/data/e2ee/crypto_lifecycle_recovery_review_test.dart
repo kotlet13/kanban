@@ -84,6 +84,8 @@ class _Directory extends AccountDirectoryRepository {
 // exercise the real lifecycle signature/ancestry/staging/floor logic, not scope
 // codecs (which have their own signed vectors).
 class _Head implements VerifiedScopeHead {
+  @override
+  List<Map<String, dynamic>> get invitationPreauthorizations => const [];
   _Head(this.body, this.headHash);
   @override
   final Map<String, dynamic> body;

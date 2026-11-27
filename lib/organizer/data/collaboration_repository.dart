@@ -1,3 +1,4 @@
+import '../diagnostics/notification_open_timing.dart';
 import 'e2ee/crypto_active_outbox.dart';
 import '../domain/payment_completion_diagnostics.dart';
 import '../domain/sharing_refresh_state.dart';
@@ -48,6 +49,7 @@ import '../domain/shared_payload_validation.dart';
 import '../domain/shared_finance_validation.dart';
 import '../domain/shared_dates.dart';
 import '../domain/inbox_retention.dart';
+import '../domain/pending_sync_diagnostic.dart';
 import 'collaboration_database.dart';
 import 'collaboration_transport.dart';
 import 'device_session_store.dart';
@@ -79,6 +81,7 @@ part 'collaboration_record_merge.dart';
 part 'collaboration_person_actions.dart';
 part 'collaboration_task_cost_actions.dart';
 part 'collaboration_sync_actions.dart';
+part 'collaboration_pending_diagnostics.dart';
 part 'collaboration_access_review.dart';
 part 'collaboration_accepted_scope.dart';
 part 'collaboration_event_actions.dart';
@@ -336,6 +339,7 @@ class CollaborationRepository {
   CollaborationState? _publishedContentState;
 
   Future<void>? _coordinatorRunning;
+  String? _coordinatorIdentity;
   bool _coordinatorDemand = false, _coordinatorManual = false;
   int _accessReviewEpoch = -1;
   CollaborationAccessReview? _lastAccessReview;
@@ -786,17 +790,21 @@ class CollaborationRepository {
         ['project_sharing_pending:${profile.partition}:%'],
       );
       final scopes = await database.rows(
-        "SELECT s.data,s.blocked,EXISTS(SELECT 1 FROM local_meta m WHERE m.name='scope_reconciliation:'||s.partition||':'||s.id) AS reconciliation_pending FROM scopes s WHERE s.partition=? ORDER BY s.id",
+        "SELECT s.id,s.data,s.blocked,EXISTS(SELECT 1 FROM local_meta m WHERE m.name='scope_reconciliation:'||s.partition||':'||s.id) AS reconciliation_pending FROM scopes s WHERE s.partition=? ORDER BY s.id",
         [profile.partition],
       );
-      final parsedScopes = scopes
-          .map(
-            (r) => SharedScope.fromJson({
-              ..._map(r['data']),
-              'blocked': r['blocked'] == 1 || r['reconciliation_pending'] == 1,
-            }),
-          )
-          .toList();
+      final storedScopes = {
+        for (final row in scopes)
+          row['id'] as String: SharedScope.fromJson({
+            ..._map(row['data']),
+            'blocked':
+                row['blocked'] == 1 || row['reconciliation_pending'] == 1,
+          }),
+      };
+      final parsedScopes = [
+        for (final scope in storedScopes.values)
+          scope.resolveCachedParent(storedScopes[scope.parentSpaceId]),
+      ];
       final data = <String, SharedScopeData>{};
       final members = <String, List<SharedMember>>{};
       final financePolicies = <String, SharedFinancePolicy>{};
@@ -805,7 +813,7 @@ class CollaborationRepository {
       final financeAccountChoices =
           <String, List<SharedFinanceAccountChoice>>{};
       for (final scope in parsedScopes) {
-        if (!scope.revoked) {
+        if (scope.canRead && !scope.deleted) {
           final prior = state.session?.partition == profile.partition
               ? state.data[scope.id]
               : null;
@@ -827,10 +835,14 @@ class CollaborationRepository {
             profile.partition,
             scope.id,
           );
-          members[scope.id] = (await database.rows(
-            'SELECT data FROM members WHERE partition=? AND scope_id=?',
-            [profile.partition, scope.id],
-          )).map((r) => SharedMember.fromJson(_map(r['data']))).toList();
+          members[scope.id] =
+              (await database.rows(
+                    'SELECT data FROM members WHERE partition=? AND scope_id=?',
+                    [profile.partition, scope.id],
+                  ))
+                  .map((r) => SharedMember.fromJson(_map(r['data'])))
+                  .where((member) => member.role != SharedRole.viewer)
+                  .toList();
         }
       }
       await _expireReadInbox(profile.partition, epoch);
@@ -841,7 +853,7 @@ class CollaborationRepository {
               ))
               .map((r) => SharedInboxEntry.fromJson(_map(r['data'])))
               .where(
-                (e) => parsedScopes.any((s) => s.id == e.scopeId && !s.revoked),
+                (e) => parsedScopes.any((s) => s.id == e.scopeId && s.canRead),
               )
               .toList();
       final notificationPreferences = <String, SharedNotificationPreferences>{};
@@ -1103,27 +1115,31 @@ class CollaborationRepository {
               at: _map(row['value'])['at'] as String,
             ),
         ],
-        conflicts: conflicts.map(
-          (r) => SharedConflict(
-            id: r['id'] as String,
-            scopeId: r['scope_id'] as String,
-            recordId: r['record_id'] as String,
-            recordType: SharedRecordType.values.byName(r['type'] as String),
-            reason: r['reason'] as String,
-            createdByAccountId: r['remote'] == null
-                ? null
-                : _map(r['remote'])['createdByAccountId'] as String?,
-            remoteUpdatedByAccountId: r['remote'] == null
-                ? null
-                : _map(r['remote'])['updatedByAccountId'] as String?,
-            remoteDeleted:
-                r['remote'] != null && _map(r['remote'])['deleted'] == true,
-            localPayload: r['candidate'] == null ? null : _map(r['candidate']),
-            remotePayload: r['remote'] == null
-                ? null
-                : _map(r['remote'])['payload'] as Map<String, dynamic>?,
-          ),
-        ),
+        conflicts: conflicts
+            .where((r) => data.containsKey(r['scope_id']))
+            .map(
+              (r) => SharedConflict(
+                id: r['id'] as String,
+                scopeId: r['scope_id'] as String,
+                recordId: r['record_id'] as String,
+                recordType: SharedRecordType.values.byName(r['type'] as String),
+                reason: r['reason'] as String,
+                createdByAccountId: r['remote'] == null
+                    ? null
+                    : _map(r['remote'])['createdByAccountId'] as String?,
+                remoteUpdatedByAccountId: r['remote'] == null
+                    ? null
+                    : _map(r['remote'])['updatedByAccountId'] as String?,
+                remoteDeleted:
+                    r['remote'] != null && _map(r['remote'])['deleted'] == true,
+                localPayload: r['candidate'] == null
+                    ? null
+                    : _map(r['candidate']),
+                remotePayload: r['remote'] == null
+                    ? null
+                    : _map(r['remote'])['payload'] as Map<String, dynamic>?,
+              ),
+            ),
       );
     }
     if (epoch == _epoch && !_closed) {
@@ -1311,17 +1327,38 @@ class CollaborationRepository {
     _events.add(state);
   }
 
-  Future<SharedScopeData> _scopeData(String partition, String scopeId) async {
+  Future<SharedScope?> _storedScope(String partition, String id) async {
     final rows = await database.rows(
-      'SELECT * FROM records WHERE partition=? AND scope_id=? AND deleted=0 ORDER BY id',
-      [partition, scopeId],
+      'SELECT data FROM scopes WHERE partition=? AND id=?',
+      [partition, id],
     );
+    return rows.isEmpty
+        ? null
+        : await database.resolveCachedParent(
+            partition,
+            SharedScope.fromJson(
+              CollaborationRepository._map(rows.single['data']),
+            ),
+          );
+  }
+
+  Future<SharedScopeData> _scopeData(String partition, String scopeId) async {
     final complete = (await database.rows(
       'SELECT data,finance_complete FROM scopes WHERE partition=? AND id=?',
       [partition, scopeId],
     )).firstOrNull;
+    if (complete == null) return SharedScopeData();
+    final scope = await database.resolveCachedParent(
+      partition,
+      SharedScope.fromJson(_map(complete['data'])),
+    );
+    if (!scope.canRead || scope.deleted) return SharedScopeData();
+    final rows = await database.rows(
+      'SELECT * FROM records WHERE partition=? AND scope_id=? AND deleted=0 ORDER BY id',
+      [partition, scopeId],
+    );
     final policy = await _cachedFinancePolicy(partition, scopeId);
-    final financial = complete?['finance_complete'] == 1 && policy.canRead
+    final financial = complete['finance_complete'] == 1 && policy.canRead
         ? await database.rows(
             "SELECT r.*,EXISTS(SELECT 1 FROM finance_outbox o WHERE o.partition=r.partition AND o.scope_id=r.scope_id AND o.record_id=r.id AND o.state!='pending') AS rejected FROM finance_records r WHERE partition=? AND scope_id=? ORDER BY id",
             [partition, scopeId],
@@ -1422,7 +1459,7 @@ class CollaborationRepository {
         financeEntries = <SharedFinanceEntry>[],
         financeTransfers = <SharedFinanceTransfer>[];
     final financeRecurrenceRules = <FinanceRecurrenceRule>[];
-    if (complete?['finance_complete'] == 1 && policy.canRead) {
+    if (complete['finance_complete'] == 1 && policy.canRead) {
       for (final row in financial) {
         final remote = row['remote'] == null ? null : _map(row['remote']);
         final useCanonical = row['rejected'] == 1;
@@ -1457,12 +1494,11 @@ class CollaborationRepository {
       }
     }
     final liveAccounts = {for (final a in financeAccounts) a.id: a.currency};
-    final scope = await _financeStoredScope(partition, scopeId);
     financeEntries.removeWhere(
       (e) => e.accountScopeId == null
           ? liveAccounts[e.accountId] != e.currency
-          : scope?.kind != SharedScopeKind.project ||
-                e.accountScopeId != scope?.parentSpaceId,
+          : scope.kind != SharedScopeKind.project ||
+                e.accountScopeId != scope.parentSpaceId,
     );
     financeTransfers.removeWhere(
       (e) =>

@@ -138,12 +138,15 @@ void main() {
         }
         expect(captured, hasLength(5));
         for (var index = 0; index < captured.length; index++) {
-          expect(captured[index]['title'], 'Jivie');
+          expect(
+            captured[index]['title'],
+            index.isEven ? 'Opomnik' : 'Reminder',
+          );
           expect(
             captured[index]['body'],
             index.isEven
-                ? 'V aplikaciji Jivie imate opomnik.'
-                : 'You have a reminder in Jivie.',
+                ? 'Odprite Jivie za ogled podrobnosti.'
+                : 'Open Jivie to view details.',
           );
           expect(
             captured[index].toString(),

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kanban/organizer/data/collaboration_database.dart';
+import 'package:kanban/organizer/data/collaboration_pending_sync_selection.dart';
 import 'package:kanban/organizer/data/collaboration_transport.dart';
 import 'package:kanban/organizer/data/device_session_store.dart';
 import 'package:kanban/organizer/data/e2ee/account_crypto_store.dart';
@@ -128,7 +129,12 @@ class _Access extends SessionCryptoAccess {
 class _Wire implements CollaborationTransport {
   int lookups = 0;
   bool denied = false;
+  int guards = 0;
+  Future<void> Function()? onGuard;
+  Map<String, dynamic>? receiptAfterSend;
+  Map<String, Object?>? sent;
   String outcome = 'unknown';
+  Map<String, dynamic>? terminalReceipt;
   Future<void> Function()? afterLookup;
   @override
   Future<Map<String, dynamic>> call({
@@ -138,11 +144,17 @@ class _Wire implements CollaborationTransport {
     String? token,
     bool allowLocalHttp = false,
   }) async {
+    if (operation == 'crypto2.domain.checkpoint' && receiptAfterSend != null) {
+      expect(sent, isNull);
+      sent = Map.of(params);
+      terminalReceipt = receiptAfterSend;
+      return {};
+    }
     expect(operation, 'crypto2.receipt.get');
     lookups++;
     await afterLookup?.call();
     if (denied) throw const CollaborationApiException('permission_revoked');
-    return {'outcome': outcome};
+    return terminalReceipt ?? {'outcome': outcome};
   }
 
   @override
@@ -414,6 +426,11 @@ _fixture({
     transport: wire,
     store: CryptoSyncStore(db, runtime.partition),
     signingKey: () async => CryptoKeyLease.borrowed(signing.secretKey),
+    heldSignerPublicKey: () async => signing.publicKey,
+    beforeDelivery: (_) async {
+      wire.guards++;
+      await wire.onGuard?.call();
+    },
     authorKey: (_) async => throw StateError('unexpected author'),
     contentKey: (_) async => throw StateError('unexpected key'),
     project: (_) async => throw StateError('unexpected projection'),
@@ -584,6 +601,223 @@ void main() {
       expect(f.wire.lookups, 1);
     },
   );
+  for (final outcome in [
+    'applied',
+    'unknown',
+    'boundUnknown',
+    'otherUnknown',
+    'denied',
+    'substituted',
+    'rejected',
+    'invalidStatus',
+  ]) {
+    test('interrupted earlier checkpoint with $outcome receipt', () async {
+      final f = await _fixture(downloaded: true, laterInventory: true);
+      final db = f.runtime.database, partition = f.runtime.partition;
+      await db.execute(
+        "UPDATE crypto_outbox SET state='pending',response=NULL WHERE partition=? AND request_id=?",
+        [partition, f.old],
+      );
+      final original = (await f.runtime.queue.store.outgoing(f.old))!;
+      if (outcome == 'boundUnknown' || outcome == 'otherUnknown') {
+        f.wire.terminalReceipt = {
+          'requestId': outcome == 'boundUnknown' ? f.old : f.next,
+          'outcome': 'unknown',
+        };
+      } else if (outcome != 'unknown' && outcome != 'denied') {
+        f.wire.terminalReceipt = {
+          'outcome': outcome == 'rejected' ? 'rejected' : 'applied',
+          'requestId': f.old,
+          'requestHash': outcome == 'substituted'
+              ? '0' * 64
+              : original['request_hash'],
+          'authorization': jsonDecode(original['signed_body'] as String),
+          'status': switch (outcome) {
+            'rejected' => 409,
+            'invalidStatus' => 201,
+            _ => 200,
+          },
+          'response': const {},
+        };
+      }
+      f.wire.denied = outcome == 'denied';
+      final publish = CryptoDomainCheckpointPublisher(
+        f.runtime,
+      ).publish(scope, 'content');
+      if (outcome == 'substituted' || outcome == 'invalidStatus') {
+        await expectLater(publish, throwsFormatException);
+      } else {
+        expect(await publish, PaymentCheckpointStep.reusableCheckpoint);
+      }
+      final saved = (await f.runtime.queue.store.outgoing(f.old))!;
+      if (outcome == 'applied') {
+        expect(saved['state'], 'applied');
+        expect(jsonDecode(saved['response'] as String), f.wire.terminalReceipt);
+        expect(saved['signed_body'], original['signed_body']);
+        expect(saved['request_hash'], original['request_hash']);
+        expect(await f.runtime.queue.store.pending(), isEmpty);
+      } else {
+        expect(saved, original);
+        expect(
+          (await f.runtime.queue.store.pending()).isEmpty,
+          outcome == 'boundUnknown',
+        );
+      }
+      expect(f.wire.lookups, 1);
+      expect(
+        await db.rows(
+          "SELECT 1 FROM crypto_outbox_attempts WHERE event='checkpoint_superseded_locally'",
+        ),
+        hasLength(outcome == 'boundUnknown' ? 1 : 0),
+      );
+    });
+  }
+
+  for (final scenario in [
+    'exact',
+    'freshGuardDenied',
+    'changedAfterGuard',
+    'claimed',
+    'otherUnknown',
+  ]) {
+    test('current own pending checkpoint retries safely for $scenario', () async {
+      final f = await _fixture();
+      final db = f.runtime.database, partition = f.runtime.partition;
+      await db.execute(
+        'DELETE FROM crypto_outbox WHERE partition=? AND request_id=?',
+        [partition, f.old],
+      );
+      await db.execute(
+        "UPDATE crypto_outbox SET state='pending', response=NULL WHERE partition=? AND request_id=?",
+        [partition, f.next],
+      );
+      final original = (await f.runtime.queue.store.outgoing(f.next))!;
+      expect(
+        await db.rows(
+          'SELECT 1 FROM crypto_outbox_attempts WHERE partition=? AND request_id=?',
+          [partition, f.next],
+        ),
+        isEmpty,
+      );
+      expect(
+        await db.rows(
+          'SELECT 1 FROM crypto_command_keys WHERE partition=? AND request_id=?',
+          [partition, f.next],
+        ),
+        hasLength(1),
+      );
+      f.wire.terminalReceipt = {
+        'outcome': 'unknown',
+        'requestId': scenario == 'otherUnknown' ? f.old : f.next,
+      };
+      f.wire.receiptAfterSend = {
+        'requestId': f.next,
+        'requestHash': original['request_hash'],
+        'authorization': jsonDecode(original['signed_body'] as String),
+        'status': 200,
+        'response': <String, dynamic>{},
+      };
+      if (scenario == 'freshGuardDenied') {
+        f.wire.onGuard = () async =>
+            throw const CollaborationApiException('permission_revoked');
+      }
+      if (scenario == 'changedAfterGuard') {
+        f.wire.onGuard = () => db.execute(
+          'UPDATE crypto_scope_state SET complete=0 WHERE partition=?',
+          [partition],
+        );
+      }
+      if (scenario == 'claimed') {
+        await db.execute(
+          'INSERT INTO crypto_outbox_records VALUES(?,?,?,?,?,?)',
+          [partition, scope, 'content', 'a', 0, f.next],
+        );
+      }
+      await CryptoDomainCheckpointPublisher(
+        f.runtime,
+      ).publish(scope, 'content');
+      final saved = (await f.runtime.queue.store.outgoing(f.next))!;
+      expect(saved['signed_body'], original['signed_body']);
+      expect(saved['request_hash'], original['request_hash']);
+      expect(
+        f.wire.guards,
+        ['otherUnknown', 'claimed'].contains(scenario) ? 0 : 1,
+      );
+      if (scenario == 'exact') {
+        expect(f.wire.sent, jsonDecode(original['signed_body'] as String));
+        expect(saved['state'], 'applied');
+        expect(
+          jsonDecode(saved['response'] as String),
+          f.wire.receiptAfterSend,
+        );
+      } else {
+        expect(f.wire.sent, isNull);
+        expect(
+          saved['state'],
+          scenario == 'freshGuardDenied' ? 'blocked' : 'pending',
+        );
+      }
+    });
+  }
+
+  for (final scenario in [
+    'noAttempt',
+    'claimDuringLookup',
+    'completionChanged',
+  ]) {
+    test(
+      'earlier pending checkpoint retains concurrent work for $scenario',
+      () async {
+        final f = await _fixture(laterInventory: true);
+        final db = f.runtime.database, partition = f.runtime.partition;
+        await db.execute(
+          "UPDATE crypto_outbox SET state='pending',response=NULL WHERE partition=? AND request_id=?",
+          [partition, f.old],
+        );
+        await db.execute(
+          'DELETE FROM crypto_outbox_attempts WHERE partition=? AND request_id=?',
+          [partition, f.old],
+        );
+        final original = await f.runtime.queue.store.outgoing(f.old);
+        f.wire.terminalReceipt = {'outcome': 'unknown', 'requestId': f.old};
+        if (scenario == 'claimDuringLookup') {
+          f.wire.afterLookup = () => db.execute(
+            'INSERT INTO crypto_outbox_records VALUES(?,?,?,?,?,?)',
+            [partition, scope, 'content', 'record', 1, f.old],
+          );
+        } else if (scenario == 'completionChanged') {
+          f.wire.afterLookup = () => db.execute(
+            'UPDATE crypto_scope_state SET complete=0 WHERE partition=?',
+            [partition],
+          );
+        }
+        expect(await _reconcile(f.runtime), scenario == 'noAttempt' ? 1 : 0);
+        expect(await f.runtime.queue.store.outgoing(f.old), original);
+        expect(f.wire.sent, isNull);
+        expect(
+          (await f.runtime.queue.store.pending()).isEmpty,
+          scenario == 'noAttempt',
+        );
+        final selected = await CollaborationPendingSyncSelection.read(
+          database: db,
+          session: f.runtime.account.directory.session,
+          scopes: const [],
+          sharedUploadsAllowed: true,
+        );
+        expect(selected.fallback == null, scenario == 'noAttempt');
+        if (scenario == 'noAttempt') {
+          expect(await _reconcile(f.runtime), 0);
+          expect(f.wire.lookups, 1);
+          await db.execute(
+            "DELETE FROM crypto_outbox_attempts WHERE partition=? AND request_id=? AND event='checkpoint_superseded_locally'",
+            [partition, f.old],
+          );
+          expect((await f.runtime.queue.store.pending()).single, original);
+        }
+      },
+    );
+  }
+
   test(
     'new checkpoint supersession advances an existing refresh generation',
     () async {

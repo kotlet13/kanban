@@ -189,11 +189,11 @@ class _CryptoInvites extends InviteCryptoRepository {
             'invitation': {
               'id': 'saved-invite',
               'scopeId': sharingScopeId,
-              'role': 'viewer',
+              'role': 'member',
             },
             'creatorAuthorization': {
               'commandBase64':
-                  'eyJhY2NvdW50SWQiOiIzMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJvcGVyYXRpb24iOiJjcnlwdG8yLmludml0YXRpb25zLmNyZWF0ZSIsInBheWxvYWQiOnsiZXhwaXJlc0F0Ijo0MDcwOTA4ODAwLCJpbnZpdGF0aW9uSWQiOiJzYXZlZC1pbnZpdGUiLCJyZWNpcGllbnQiOnsia2luZCI6InVzZXJuYW1lIiwidmFsdWUiOiJyZWNpcGllbnQifSwicm9sZSI6InZpZXdlciIsInNjb3BlSWQiOiIxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEifSwidmVyc2lvbiI6Mn0=',
+                  'eyJhY2NvdW50SWQiOiIzMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJvcGVyYXRpb24iOiJjcnlwdG8yLmludml0YXRpb25zLmNyZWF0ZSIsInBheWxvYWQiOnsiZXhwaXJlc0F0Ijo0MDcwOTA4ODAwLCJpbnZpdGF0aW9uSWQiOiJzYXZlZC1pbnZpdGUiLCJyZWNpcGllbnQiOnsia2luZCI6InVzZXJuYW1lIiwidmFsdWUiOiJyZWNpcGllbnQifSwicm9sZSI6Im1lbWJlciIsInNjb3BlSWQiOiIxMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEifSwidmVyc2lvbiI6Mn0=',
             },
           },
           _CryptoDirectory(),
@@ -622,7 +622,13 @@ void main() {
         tester.element(find.byType(InvitationWizard)),
       )!;
       expect(crypto.inspections, 2);
-      expect(find.text(l.cryptoConnectionPending), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(Form),
+          matching: find.text(l.cryptoConnectionPending),
+        ),
+        findsNothing,
+      );
       expect(
         tester
             .widget<FilledButton>(
@@ -648,17 +654,35 @@ void main() {
       final l = AppLocalizations.of(
         tester.element(find.byType(InvitationWizard)),
       )!;
-      expect(find.text(l.cryptoConnectionPending), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(Form),
+          matching: find.text(l.cryptoConnectionPending),
+        ),
+        findsOneWidget,
+      );
       final navigator = await coverInvitation(tester);
       crypto.inspectionGate = Completer<void>();
       navigator.pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(crypto.inspections, 2);
-      expect(find.text(l.cryptoConnectionPending), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(Form),
+          matching: find.text(l.cryptoConnectionPending),
+        ),
+        findsOneWidget,
+      );
       crypto.inspectionGate!.complete();
       await tester.pumpAndSettle();
-      expect(find.text(l.cryptoConnectionPending), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(Form),
+          matching: find.text(l.cryptoConnectionPending),
+        ),
+        findsOneWidget,
+      );
       await tester.pump(const Duration(seconds: 1));
       expect(crypto.inspections, 2);
       expect(crypto.accepts, 0);
@@ -698,7 +722,7 @@ void main() {
       'invitation': {
         'id': 'saved-invite',
         'scopeId': sharingScopeId,
-        'role': 'viewer',
+        'role': 'member',
       },
       'creatorAuthorization': {
         'commandBase64': base64Encode(
@@ -710,7 +734,7 @@ void main() {
               'invitationId': 'saved-invite',
               'preauthorization': {'version': 1},
               'recipient': {'kind': 'username', 'value': 'recipient'},
-              'role': 'viewer',
+              'role': 'member',
               'scopeId': sharingScopeId,
             },
             'version': 2,
@@ -830,7 +854,7 @@ void main() {
       expect(store.value?.invitationId, 'saved-invite');
       expect(find.text('Agree and accept invitation'), findsNothing);
       expect(find.text('Check access'), findsOneWidget);
-      expect(find.textContaining('owner still needs'), findsNothing);
+      expect(find.textContaining('sender can finish'), findsNothing);
       expect(
         find.textContaining('Access has not been verified'),
         findsOneWidget,
@@ -865,10 +889,10 @@ void main() {
           locale: locale,
         );
         expect(
-          find.text(locale == 'sl' ? 'Dostop: Bere' : 'Access: Can view'),
+          find.text(locale == 'sl' ? 'Dostop: Član' : 'Access: Member'),
           findsOneWidget,
         );
-        expect(find.text('recipient'), findsOneWidget);
+        expect(find.text('recipient'), findsNothing);
         expect(crypto.inspections, 1);
         expect(crypto.trusts, 0);
         expect(crypto.accepts, 0);
@@ -886,8 +910,8 @@ void main() {
         expect(
           find.textContaining(
             locale == 'sl'
-                ? 'Lastnik mora še odobriti'
-                : 'owner still needs to approve',
+                ? 'Pošiljatelj lahko dokonča'
+                : 'sender can finish granting access',
           ),
           findsOneWidget,
         );
@@ -915,10 +939,10 @@ void main() {
         store: store,
         locale: 'en',
       );
-      expect(find.text('Access: Can view'), findsOneWidget);
+      expect(find.text('Access: Member'), findsOneWidget);
       controller.switchAccount();
       await tester.pumpAndSettle();
-      expect(find.text('Access: Can view'), findsNothing);
+      expect(find.text('Access: Member'), findsNothing);
       expect(
         tester
             .widget<FilledButton>(
@@ -1120,7 +1144,10 @@ void main() {
       expect(crypto.resumes, 2);
       expect(crypto.accepts, 0);
       expect(
-        find.textContaining('cannot verify the saved acceptance'),
+        find.descendant(
+          of: find.byType(Form),
+          matching: find.textContaining('cannot verify the saved acceptance'),
+        ),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
@@ -1294,7 +1321,10 @@ void main() {
     await _pump(tester, controller, link: _link, crypto: crypto, store: store);
     await _tap(tester, 'invitation-flow-join');
     expect(
-      find.textContaining('Identiteta računa se je spremenila'),
+      find.descendant(
+        of: find.byType(Form),
+        matching: find.textContaining('Identiteta računa se je spremenila'),
+      ),
       findsOneWidget,
     );
     expect(
@@ -1333,6 +1363,7 @@ void main() {
       final joining = (button.onPressed as dynamic)() as Future<void>;
       await tester.pump();
       controller.switchAccount();
+      crypto.trustError = const CryptoAuthorityPending('crypto_stale_identity');
       crypto.trustGate!.complete();
       await joining;
       await tester.pumpAndSettle();
@@ -1348,7 +1379,7 @@ void main() {
       testWidgets(
         'same-server recipient previews automatically and explicitly joins $width $locale',
         (tester) async {
-          final controller = _Controller(viewer: true);
+          final controller = _Controller();
           await _pump(
             tester,
             controller,
@@ -1374,6 +1405,22 @@ void main() {
       );
     }
   }
+  testWidgets('old read-only link explains why joining is unavailable', (
+    tester,
+  ) async {
+    final controller = _Controller(viewer: true);
+    await _pump(tester, controller, link: _link, locale: 'en');
+    expect(find.textContaining('Ask for a new invitation'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('invitation-flow-join')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(controller.calls, isNot(contains('accept')));
+  });
   testWidgets('fresh link confirms destination before preview or credentials', (
     tester,
   ) async {
@@ -1529,7 +1576,7 @@ void main() {
   testWidgets('a trailing slash in copied links matches the signed-in server', (
     tester,
   ) async {
-    final controller = _Controller(viewer: true);
+    final controller = _Controller();
     await _pump(
       tester,
       controller,
@@ -1548,7 +1595,7 @@ void main() {
   testWidgets('accepted invitation with opening failure retries only opening', (
     tester,
   ) async {
-    final controller = _Controller(viewer: true)..selectFailures = 1;
+    final controller = _Controller()..selectFailures = 1;
     await _pump(tester, controller, link: _link);
     await _tap(tester, 'invitation-flow-join');
     expect(controller.calls.where((c) => c == 'accept'), hasLength(1));
@@ -1561,7 +1608,7 @@ void main() {
   testWidgets(
     'known accepted refresh error offers open without resubmitting Join',
     (tester) async {
-      final controller = _Controller(viewer: true)
+      final controller = _Controller()
         ..invitationAcceptError = const CollaborationException(
           'invitation_accepted_refresh_failed',
         );
@@ -1576,8 +1623,7 @@ void main() {
   testWidgets(
     'Join is disabled in flight and late old account response cannot select target',
     (tester) async {
-      final controller = _Controller(viewer: true)
-        ..acceptGate = Completer<void>();
+      final controller = _Controller()..acceptGate = Completer<void>();
       await _pump(tester, controller, link: _link);
       final button = tester.widget<FilledButton>(
         find.byKey(const ValueKey('invitation-flow-join')),
@@ -1635,7 +1681,7 @@ void main() {
   testWidgets('joined open retry is unavailable after switching accounts', (
     tester,
   ) async {
-    final controller = _Controller(viewer: true)..selectFailures = 1;
+    final controller = _Controller()..selectFailures = 1;
     await _pump(tester, controller, link: _link);
     await _tap(tester, 'invitation-flow-join');
     controller.switchAccount();

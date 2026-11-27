@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import 'collaboration_database_version.dart';
 import 'local_vault.dart';
 import 'local_vault_cipher.dart';
 
@@ -109,7 +110,9 @@ abstract final class LocalVaultSnapshot {
     if (result.length != 1 || result.single.values.single != 'ok') {
       throw const LocalVaultException('vault_integrity');
     }
-    if ((db.select('PRAGMA user_version').single.values.single as int) > 11) {
+    final version =
+        db.select('PRAGMA user_version').single.values.single as int;
+    if (version > collaborationDatabaseSchemaVersion) {
       throw const LocalVaultException('vault_schema_unsupported');
     }
   }

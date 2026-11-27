@@ -566,7 +566,10 @@ void main() {
             : await f.repo.refreshVisibleTaskTarget(target);
         if (mode == 'task' || mode == 'shoppingList') {
           expect(result.status, NotificationOpenStatus.available);
-          expect(f.transport.operations, ['account.changes']);
+          expect(
+            f.transport.operations,
+            mode == 'shoppingList' ? [] : ['account.changes'],
+          );
         } else if (mode == 'remote') {
           expect(result.status, NotificationOpenStatus.available);
           expect(

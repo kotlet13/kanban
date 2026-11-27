@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kanban/organizer/data/collaboration_database.dart';
 import 'package:kanban/organizer/data/device_session_store.dart';
+import 'package:kanban/organizer/data/e2ee/crypto_document_backup_drafts.dart';
 import 'package:kanban/organizer/data/e2ee/crypto_domain_router.dart';
 import 'package:kanban/organizer/data/portable_backup_repository.dart';
 import 'package:kanban/organizer/data/portable_backup_document.dart';
@@ -23,6 +24,146 @@ final _profile = AccountSession(
   expiresAt: DateTime.utc(2030),
 );
 void main() {
+  const action = 'abcdef00-0000-4000-8000-000000000001';
+  const binding = 'abcdef00-0000-4000-8000-000000000002';
+  const otherScope = 'abcdef00-0000-4000-8000-000000000003';
+
+  test(
+    'encrypted backup preserves scoped and namespaced private journals in quarantine',
+    () async {
+      final db = CollaborationDatabase(NativeDatabase.memory());
+      final target = CollaborationDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      addTearDown(target.close);
+      final storage = SqliteOrganizerStorage(db);
+      final targetStorage = SqliteOrganizerStorage(target);
+      await storage.initialize();
+      await targetStorage.initialize();
+      db.activatePersonal(_profile);
+      final partition = _profile.partition;
+      for (final (scope, key) in [
+        (_scope, action),
+        (otherScope, action),
+        (_scope, 'scopeDeletion:$action'),
+        (_scope, 'inlineDeletion:$action'),
+        (_scope, 'legacyInvitationCertificate:$action'),
+        (_scope, 'legacyInvitation:$action:$binding'),
+        (_scope, 'invitation3leaf:${'a' * 64}:${'b' * 64}'),
+      ]) {
+        await db.execute('INSERT INTO crypto_export_drafts VALUES(?,?,?,?)', [
+          partition,
+          scope,
+          key,
+          jsonEncode({'private': 'private export $scope $key'}),
+        ]);
+      }
+      for (final key in [action, 'accept:$action', 'decline:$action']) {
+        await db.execute(
+          'INSERT INTO crypto_invitation_drafts VALUES(?,?,?,NULL)',
+          [
+            partition,
+            key,
+            jsonEncode({'private': 'private invitation $key'}),
+          ],
+        );
+      }
+      final backup = PortableBackupRepository(
+        db,
+        storage,
+        MemoryBackupUiPreferencesStore(),
+      );
+      const password = 'synthetic long password for roundtrip';
+      final bytes = await backup.exportEncryptedBackup(password);
+      final preview = await backup.inspectEncryptedBackup(bytes, password);
+      final doc = await backup.crypto.decrypt(bytes, password);
+      expect(preview.backupId, doc['id']);
+      expect(utf8.decode(bytes), isNot(contains('private export')));
+      expect(
+        jsonEncode(doc['cryptoEvidence']),
+        isNot(contains('private invitation')),
+      );
+      final restore = PortableBackupRepository(
+        target,
+        targetStorage,
+        MemoryBackupUiPreferencesStore(),
+      );
+      await restore.restoreEncryptedBackup(
+        bytes,
+        password,
+        mode: BackupRestoreMode.replace,
+        expectedPersonalRevision: (await targetStorage.read()).revision,
+      );
+      final saved = jsonDecode(
+        (await target.rows('SELECT data FROM restored_backups')).single['data']
+            as String,
+      );
+      for (final table in [
+        'crypto_export_drafts',
+        'crypto_invitation_drafts',
+      ]) {
+        final original = await db.rows('SELECT * FROM $table ORDER BY rowid');
+        expect(doc['cryptoPrivateDrafts']['tables'][table], original);
+        expect(saved['cryptoPrivateDrafts']['tables'][table], original);
+        expect(await target.rows('SELECT * FROM $table'), isEmpty);
+      }
+      expect(await target.rows('SELECT * FROM crypto_outbox'), isEmpty);
+    },
+  );
+
+  test(
+    'qualified IDs are table specific and repeated scoped keys are rejected',
+    () {
+      final partition = _profile.partition;
+      Map<String, dynamic> row(String table, String id) => {
+        'partition': partition,
+        if (table == 'crypto_export_drafts') 'scope_id': _scope,
+        'action_id': id,
+        'payload': '{}',
+        if (table == 'crypto_invitation_drafts') 'token': null,
+      };
+      void rejected(String table, List<String> ids, String code) {
+        final drafts = {
+          'version': 1,
+          'partition': partition,
+          'tables': {
+            for (final name in cryptoDocumentDraftTables.keys) name: <Object>[],
+            table: ids.map((id) => row(table, id)).toList(),
+          },
+        };
+        expect(
+          () => validateCryptoDocumentDrafts(drafts, partition),
+          throwsA(
+            isA<FormatException>().having((e) => e.message, 'reason', code),
+          ),
+          reason: '$table $ids',
+        );
+      }
+
+      const inv = 'crypto_invitation_drafts', exp = 'crypto_export_drafts';
+      for (final (table, id) in [
+        (inv, 'scopeDeletion:$action'),
+        (exp, 'decline:$action'),
+        (inv, 'decline:${action.toUpperCase()}'),
+        (inv, 'decline:$action:extra'),
+        (exp, 'unknown:$action'),
+        (exp, 'legacyInvitation:$action'),
+        (exp, 'legacyInvitation:$action:invalid'),
+        (exp, 'invitation3leaf:${'a' * 63}:${'b' * 64}'),
+        (exp, 'invitation3leaf:${'A' * 64}:${'b' * 64}'),
+      ]) {
+        rejected(table, [id], 'crypto_private_drafts_id');
+      }
+      rejected(exp, [
+        'scopeDeletion:$action',
+        'scopeDeletion:$action',
+      ], 'crypto_private_drafts_duplicate');
+      rejected(inv, [
+        'decline:$action',
+        'decline:$action',
+      ], 'crypto_private_drafts_duplicate');
+    },
+  );
+
   test(
     'real encrypted backup9 retains raw crypto evidence, excludes private keys and installs same-account reconciliation fence before any legacy request',
     () async {

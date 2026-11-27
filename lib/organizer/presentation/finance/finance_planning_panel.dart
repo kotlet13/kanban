@@ -13,6 +13,7 @@ import '../organizer_widgets.dart';
 import '../personal_workspace_boundary.dart';
 import 'finance_access_guard.dart';
 import 'finance_money.dart';
+import 'finance_help_button.dart';
 import 'finance_plan_forms.dart';
 import 'finance_plan_wizard.dart';
 
@@ -86,11 +87,13 @@ class FinancePlanningPanel extends ConsumerStatefulWidget {
     this.accountFilter,
     this.payments,
     this.allowAccountCreation = true,
+    this.showForecast = true,
   });
   final OrganizerSnapshot snapshot;
   final String? sharedScopeId;
   final bool forecastAvailable;
   final bool allowAccountCreation;
+  final bool showForecast;
   final PaymentSnapshot? payments;
 
   /// External ledger selection: * all, _none unassigned, otherwise account ID.
@@ -390,18 +393,15 @@ class _FinancePlanningPanelState extends ConsumerState<FinancePlanningPanel> {
       children: [
         OrganizerHeading(
           title: l.financePlanTitle,
-          subtitle: l.financePlanDescription,
-        ),
-        Text(
-          _isShared
-              ? state?.scopes
-                        .where((s) => s.id == widget.sharedScopeId)
-                        .firstOrNull
-                        ?.name ??
-                    ''
-              : synced
-              ? l.financePlanPrivate
-              : l.financePlanLocal,
+          titleAccessory: FinanceHelpButton(
+            title: l.financePlanTitle,
+            message:
+                '${l.financePlanDescription}\n\n${_isShared
+                    ? ''
+                    : synced
+                    ? l.financePlanPrivate
+                    : l.financePlanLocal}',
+          ),
         ),
         if (!available) Text(l.financePlanUpgrade),
         Wrap(
@@ -464,12 +464,20 @@ class _FinancePlanningPanelState extends ConsumerState<FinancePlanningPanel> {
             ),
           ),
         const SizedBox(height: 16),
-        if (widget.forecastAvailable) ...[
+        if (widget.showForecast && widget.forecastAvailable) ...[
           Text(
             l.financePlanForecast,
             style: Theme.of(context).textTheme.titleMedium,
           ),
-          Text(l.financePlanForecastPeriod(organizerDate(context, through))),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FinanceHelpButton(
+              title: l.financePlanForecast,
+              message: l.financePlanForecastPeriod(
+                organizerDate(context, through),
+              ),
+            ),
+          ),
           const SizedBox(height: 12),
           if (widget.accountFilter == null)
             DropdownButtonFormField<String>(

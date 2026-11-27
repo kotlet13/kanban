@@ -62,6 +62,8 @@ class _NoNetwork implements CollaborationTransport {
 
 class _Head implements VerifiedScopeHead {
   @override
+  List<Map<String, dynamic>> get invitationPreauthorizations => const [];
+  @override
   Map<String, dynamic> get body => {
     'scopeId': _scope,
     'keyIds': {'finance': 'synthetic-finance'},

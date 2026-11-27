@@ -549,11 +549,15 @@ extension CollaborationNotificationActions on CollaborationRepository {
       [partition, scopeId],
     );
     if (rows.isEmpty) throw const CollaborationException('permission_revoked');
-    final scope = SharedScope.fromJson({
-      ...CollaborationRepository._map(rows.first['data']),
-      'blocked': rows.first['blocked'] == 1,
-    });
-    if (scope.revoked) throw const CollaborationException('permission_revoked');
+    final scope = await database.resolveCachedParent(
+      partition,
+      SharedScope.fromJson({
+        ...CollaborationRepository._map(rows.first['data']),
+        'blocked': rows.first['blocked'] == 1,
+      }),
+    );
+    if (!scope.canRead || scope.deleted)
+      throw const CollaborationException('permission_revoked');
     return scope;
   }
 }

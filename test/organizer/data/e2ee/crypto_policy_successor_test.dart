@@ -8,7 +8,6 @@ import 'package:kanban/organizer/data/collaboration_database.dart';
 import 'package:kanban/organizer/data/collaboration_transport.dart';
 import 'package:kanban/organizer/data/device_session_store.dart';
 import 'package:kanban/organizer/data/e2ee/crypto_codec.dart';
-import 'package:kanban/organizer/data/e2ee/crypto_json.dart';
 import 'package:kanban/organizer/data/e2ee/crypto_record_address.dart';
 import 'package:kanban/organizer/data/e2ee/crypto_record_policy.dart';
 import 'package:kanban/organizer/data/e2ee/crypto_record_proof_codec.dart';

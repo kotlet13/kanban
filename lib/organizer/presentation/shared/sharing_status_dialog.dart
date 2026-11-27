@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../l10n/l10n.dart';
 import '../../state/collaboration_provider.dart';
 import 'sharing_status_projection.dart';
+import 'pending_sync_diagnostics.dart';
 import 'sync_failure_panel.dart';
 
 String sharingStatusLabel(BuildContext context, SharingSyncStatus status) =>
@@ -156,6 +157,9 @@ class _SharingStatusDialog extends ConsumerWidget {
         (projection.sessionValid || allowLocalActions && state.session == null);
     final localActionsEnabled = !busy && !state.isSyncing && !loading;
     final sl = Localizations.localeOf(context).languageCode == 'sl';
+    final controller = ref.read(collaborationProvider.notifier);
+    final identity = controller.editorSessionIdentity;
+    final session = state.session;
     final preparationPending =
         projection.status == SharingSyncStatus.pending &&
         state.hasUnresolvedSyncWork &&
@@ -250,6 +254,16 @@ class _SharingStatusDialog extends ConsumerWidget {
                       : 'These are background requests, not additional entries. Sync finishes only when these are confirmed too.',
                 ),
               ],
+              if (state.pendingSyncCommandCount > 0 &&
+                  projection.sessionValid &&
+                  state.localAccessAllowed &&
+                  session != null &&
+                  identity != null)
+                PendingSyncDetails(
+                  key: ValueKey(identity),
+                  load: () =>
+                      controller.pendingSyncDiagnostics(identity, session),
+                ),
               if (state.blockedSyncCommandCount > 0) ...[
                 const SizedBox(height: 8),
                 Text(

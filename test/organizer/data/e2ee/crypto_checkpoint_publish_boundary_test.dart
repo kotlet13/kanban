@@ -63,7 +63,7 @@ class _Wire implements CollaborationTransport {
   _Wire(this.scope);
   final String scope;
   Map<String, dynamic>? proof;
-  int inventoryReads = 0;
+  int inventoryReads = 0, inventoriesBeforePublication = 0;
   @override
   Future<Map<String, dynamic>> call({
     required String serverUrl,
@@ -76,6 +76,7 @@ class _Wire implements CollaborationTransport {
       throw StateError('unexpected_checkpoint_boundary_operation');
     }
     inventoryReads++;
+    if (proof == null) inventoriesBeforePublication++;
     final payload = proof == null
         ? null
         : (CryptoJson.decode(cryptoBase64(proof!['commandBase64']))
@@ -177,9 +178,15 @@ class _Context extends CryptoBusinessSession {
 }
 
 void main() {
-  for (final pending in [false, true]) {
+  for (final scenario in [
+    (pending: false, shopping: false),
+    (pending: true, shopping: false),
+    (pending: false, shopping: true),
+    (pending: true, shopping: true),
+  ]) {
+    final pending = scenario.pending;
     test(
-      'checkpoint-boundary26 ${pending ? 'pending stays incomplete' : 'applied retires outer cached inventory'}',
+      '${scenario.shopping ? 'shopping inventory checkpoint' : 'checkpoint-boundary26'} ${pending ? 'pending stays incomplete' : 'applied retires outer cached inventory'}',
       () async {
         final db = CollaborationDatabase(NativeDatabase.memory());
         addTearDown(db.close);
@@ -228,9 +235,33 @@ void main() {
           complete: false,
         );
         await access.withVerifiedOperation(() async {
+          CryptoPulledInventory? firstInventory;
+          if (scenario.shopping) {
+            final pullQueue = CryptoSyncRepository(
+              crypto: crypto,
+              session: session,
+              transport: wire,
+              store: CryptoSyncStore(db, session.profile.partition),
+              signingKey: () async => throw StateError('unexpected signing'),
+              authorKey: (_) async => throw StateError('unexpected record'),
+              contentKey: (_) async => throw StateError('unexpected key'),
+              project: (_) async => throw StateError('unexpected projection'),
+              isCurrent: () => true,
+              readContext: access.readContext,
+              supportsRecordPolicy: () async => true,
+            );
+            firstInventory = await pullQueue.pullAfterShoppingUpload(
+              scopeId: scope,
+              accessRevision: 0,
+              uploaded: _Access.read,
+              leaseCurrent: () async => true,
+            );
+            expect(firstInventory, isNotNull);
+          }
           await CryptoDomainCheckpointPublisher(
             context,
-          ).publish(scope, 'content');
+          ).publish(scope, 'content', firstInventory: firstInventory);
+          expect(wire.inventoriesBeforePublication, 1);
           final again = await directory.call('crypto2.domain.inventory', {
             'scopeId': scope,
             'domain': 'content',
@@ -247,7 +278,10 @@ void main() {
           await context.hasReusableCheckpoint(scope, 'content', _Access.read),
           !pending,
         );
-        expect(wire.inventoryReads, pending ? 1 : greaterThanOrEqualTo(2));
+        expect(
+          wire.inventoryReads,
+          pending && !scenario.shopping ? 1 : greaterThanOrEqualTo(2),
+        );
         expect(
           await db.rows('SELECT * FROM crypto_domain_checkpoints'),
           pending ? isEmpty : hasLength(1),

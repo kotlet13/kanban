@@ -26,6 +26,7 @@ class _Directory implements AccountDirectoryRepository {
     Future<T> Function() body, {
     required Future<bool> Function() isValid,
     required void Function() onMutation,
+    String? singleScopeId,
   }) => body();
   @override
   dynamic noSuchMethod(Invocation invocation) =>

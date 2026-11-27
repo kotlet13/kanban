@@ -241,17 +241,18 @@ extension CollaborationAccountActions on CollaborationRepository {
     bool allowLocalHttp = false,
     String deviceName = 'Jivie',
   }) async {
-    final encrypted =
+    final emailToken =
         invitationToken.startsWith('fhi4_') ||
         invitationToken.startsWith('fhi2_') ||
-        invitationToken.startsWith('fhi3_') ||
-        (await previewInvitation(
-              serverUrl: serverUrl,
-              token: invitationToken,
-              allowLocalHttp: allowLocalHttp,
-            )).contractVersion ==
-            4;
-    if (encrypted) {
+        invitationToken.startsWith('fhi3_');
+    final preview = emailToken
+        ? null
+        : await previewInvitation(
+            serverUrl: serverUrl,
+            token: invitationToken,
+            allowLocalHttp: allowLocalHttp,
+          );
+    if (emailToken || preview?.contractVersion == 4) {
       return registerWithEmailInvitation(
         serverUrl: serverUrl,
         invitationToken: invitationToken,
@@ -261,6 +262,9 @@ extension CollaborationAccountActions on CollaborationRepository {
         allowLocalHttp: allowLocalHttp,
         deviceName: deviceName,
       );
+    }
+    if (preview?.role != SharedRole.member) {
+      throw const CollaborationException('invitation_invalid');
     }
     return _authenticate(serverUrl, 'auth.register', {
       'token': invitationToken,
@@ -848,7 +852,19 @@ extension CollaborationAccountActions on CollaborationRepository {
 
   Future<List<SharedMember>> members(String scopeId) async {
     final session = _requireSession(), epoch = _epoch;
-    return _loadMembers(session, epoch, scopeId);
+    final scope = await _storedScope(session.profile.partition, scopeId);
+    _checkEpoch(epoch);
+    if (scope != null && !scope.canRead) {
+      throw const CollaborationException('permission_revoked');
+    }
+    final members = await _loadMembers(session, epoch, scopeId);
+    final current = await _storedScope(session.profile.partition, scopeId);
+    _checkEpoch(epoch);
+    if (current != null && !current.canRead ||
+        scope != null && current == null) {
+      throw const CollaborationException('permission_revoked');
+    }
+    return members;
   }
 
   Future<void> _invalidateMemberDirectory(String partition, String scopeId) =>
@@ -940,6 +956,9 @@ extension CollaborationAccountActions on CollaborationRepository {
     required String recipientUsername,
     SharedRole role = SharedRole.member,
   }) async {
+    if (role != SharedRole.member) {
+      throw const CollaborationException('validation_error');
+    }
     final session = _requireSession(), epoch = _epoch;
     final reply = await _callSession(session, epoch, 'invitations.create', {
       'scopeId': scopeId,
@@ -962,12 +981,50 @@ extension CollaborationAccountActions on CollaborationRepository {
       return acceptEmailInvitation(token: token);
     }
     final session = _requireSession(), epoch = _epoch;
+    // A v1 public preview disappears after acceptance. Retain only the token
+    // digest, account and reviewed scope so the same member request can
+    // reconcile a lost response without retaining the bearer capability.
+    final digest = await Sha256().hash(utf8.encode(token));
+    final key =
+        'legacy_member_invitation:${session.profile.partition}:${base64UrlEncode(digest.bytes)}';
+    final retained = await database.rows(
+      'SELECT value FROM local_meta WHERE name=?',
+      [key],
+    );
+    String reviewedScope;
+    if (retained.isEmpty) {
+      final preview = await previewInvitation(
+        serverUrl: session.profile.serverUrl,
+        token: token,
+        allowLocalHttp: session.profile.allowLocalHttp,
+      );
+      if (preview.contractVersion != 1 ||
+          preview.role != SharedRole.member ||
+          preview.recipientUsername.toLowerCase() !=
+              session.profile.username.toLowerCase()) {
+        throw const CollaborationException('invitation_invalid');
+      }
+      reviewedScope = preview.scopeId;
+      await database.transaction(() async {
+        _checkEpoch(epoch);
+        await database.execute(
+          'INSERT OR IGNORE INTO local_meta(name,value) VALUES(?,?)',
+          [key, reviewedScope],
+        );
+      });
+    } else {
+      reviewedScope = retained.single['value'] as String;
+    }
+    _checkEpoch(epoch);
     final reply = await _callSession(session, epoch, 'invitations.accept', {
       'token': token,
     });
     final scopeId = SharedScope.fromJson(
       reply['scope'] as Map<String, dynamic>,
     ).id;
+    if (scopeId != reviewedScope) {
+      throw const CollaborationException('invitation_identity_mismatch');
+    }
     await database.transaction(() async {
       _checkEpoch(epoch);
       await _invalidateMemberDirectory(session.profile.partition, scopeId);

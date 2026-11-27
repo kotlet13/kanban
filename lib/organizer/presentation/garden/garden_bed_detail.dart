@@ -19,9 +19,10 @@ class GardenBedDetail extends StatelessWidget {
     required this.onNotes,
     this.onHarvest,
     this.readOnly = false,
+    this.showSeasonNotes = true,
   });
   final Garden garden;
-  final bool readOnly;
+  final bool readOnly, showSeasonNotes;
   final ValueChanged<GardenPlanting>? onHarvest;
   final GardenArea? area;
   final int? year;
@@ -275,7 +276,7 @@ class GardenBedDetail extends StatelessWidget {
                   ],
                 ),
             ],
-            if (season != null && !readOnly) ...[
+            if (season != null && !readOnly && showSeasonNotes) ...[
               const SizedBox(height: 20),
               TextFormField(
                 key: ValueKey('garden-season-notes-$year'),

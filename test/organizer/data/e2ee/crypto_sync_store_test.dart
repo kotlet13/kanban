@@ -38,7 +38,7 @@ void main() {
   test(
     'schema11 is additive; local write and immutable ciphertext queue commit or rollback together',
     () async {
-      expect((await db.rows('PRAGMA user_version')).single['user_version'], 11);
+      expect((await db.rows('PRAGMA user_version')).single['user_version'], 12);
       await expectLater(
         store.transaction(() async {
           await db.execute(

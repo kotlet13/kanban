@@ -49,7 +49,7 @@ class _Controller extends SharingUiController {
         inviterName: 'Inviter',
         invitationId: 'accepted27',
         contractVersion: 4,
-        role: SharedRole.viewer,
+        role: SharedRole.member,
         expiresAt: DateTime.utc(2099),
         registrationAllowed: false,
         requiresExplicitAcceptance: true,

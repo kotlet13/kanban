@@ -43,6 +43,7 @@ Future<void> pumpLedger(
   required Future<OrganizerStorage> Function() storage,
   required DateTime clock,
   double width = 390,
+  bool overview = false,
 }) async {
   tester.view.physicalSize = Size(width, 600);
   tester.view.devicePixelRatio = 1;
@@ -78,6 +79,14 @@ Future<void> pumpLedger(
     ),
   );
   await tester.pumpAndSettle();
+  // These older scenarios exercise editing and filtering the complete ledger.
+  // The default overview has dedicated integration coverage.
+  if (!overview) {
+    await tester.tap(find.byKey(const ValueKey('personal-finance-list-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('personal-finance-filters')));
+    await tester.pumpAndSettle();
+  }
 }
 
 void main() {

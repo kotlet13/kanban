@@ -84,6 +84,15 @@ class GardenController extends AsyncNotifier<GardenSnapshot> {
   );
   Future<void> updateGarden(Garden garden, {String? expectedWorkspaceKey}) =>
       _repo.updateGarden(garden, expectedWorkspaceKey: expectedWorkspaceKey);
+  Future<Garden> saveDraft(
+    Garden garden, {
+    bool isNew = false,
+    String? expectedWorkspaceKey,
+  }) => _repo.saveDraft(
+    garden,
+    isNew: isNew,
+    expectedWorkspaceKey: expectedWorkspaceKey,
+  );
   Future<void> deleteGarden(Garden garden, {String? expectedWorkspaceKey}) =>
       _repo.deleteGarden(garden, expectedWorkspaceKey: expectedWorkspaceKey);
   Future<void> saveSeason(Garden garden, GardenSeason season) =>

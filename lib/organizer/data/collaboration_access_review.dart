@@ -107,10 +107,17 @@ extension CollaborationAccessReviewActions on CollaborationRepository {
           pending.any(denied.contains)) {
         throw const CollaborationException('invalid_response');
       }
+      // Older servers may still return a direct read-only membership. Once
+      // verified, it supersedes any cached full membership on this device.
+      denied.addAll(
+        scopes
+            .where((s) => s.retiredReader && !pending.contains(s.id))
+            .map((s) => s.id),
+      );
       // Parents before children for local application. Missing parents are valid
       // for project-only invitations; a cyclic response is never applied.
       final ordered = <SharedScope>[];
-      final todo = [...scopes];
+      final todo = scopes.where((s) => !denied.contains(s.id)).toList();
       while (todo.isNotEmpty) {
         final ready = todo
             .where((s) => !todo.any((p) => p.id == s.parentSpaceId))
@@ -136,6 +143,14 @@ extension CollaborationAccessReviewActions on CollaborationRepository {
               CollaborationRepository._map(row['data']),
             ),
         };
+        // Match the router's exact persisted terminal flags. SharedScope's
+        // parser also derives revoked from deleted, which is not enough here.
+        final terminalDeleted = <String>{
+          for (final row in oldRows)
+            if (CollaborationRepository._map(row['data'])['deleted'] == true &&
+                CollaborationRepository._map(row['data'])['revoked'] == true)
+              row['id'] as String,
+        };
         for (final entry in old.entries) {
           if (denied.contains(entry.key)) {
             await _upsertScope(
@@ -150,6 +165,16 @@ extension CollaborationAccessReviewActions on CollaborationRepository {
             await database.execute('DELETE FROM local_meta WHERE name=?', [
               'scope_reconciliation:$partition:${entry.key}',
             ]);
+          } else if (!returned.contains(entry.key) &&
+              terminalDeleted.contains(entry.key) &&
+              !pending.contains(entry.key)) {
+            // The verified router deliberately omits already confirmed terminal
+            // deletions. Do not recreate missing-scope debt for that omission.
+            // Repair only our old omission marker; other proof debts survive.
+            await database.execute(
+              "DELETE FROM local_meta WHERE name=? AND value='missing'",
+              ['scope_reconciliation:$partition:${entry.key}'],
+            );
           } else if (!returned.contains(entry.key)) {
             // Omission, offline failure and pending proofs are not revocation.
             unresolved.add(entry.key);

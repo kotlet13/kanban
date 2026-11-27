@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../domain/organization_finance_projection.dart';
+import '../../domain/organizer_models.dart' show FinanceRecurrenceRule;
 import '../../state/collaboration_provider.dart';
 import '../shared/sharing_forms.dart';
 import '../organizer_widgets.dart';
@@ -14,6 +15,7 @@ import 'shared_finance_actions.dart';
 import 'shared_finance_accounts_dialog.dart';
 import 'finance_planning_panel.dart';
 import 'finance_permissions_dialog.dart';
+import 'finance_help_button.dart';
 import 'shared_finance_ledger.dart';
 import 'shared_finance_conflicts.dart';
 import '../../state/linked_payments_provider.dart';
@@ -140,6 +142,51 @@ class SharedFinanceWorkspace extends ConsumerWidget {
         '${a.scopeId}:${a.id}': '${a.name} · ${a.currency}',
     };
     final projectOptions = projection?.projectOptions ?? <String, String>{};
+    // Rules are projected only from the same readable sources as the ledger.
+    // Namespaced presentation IDs keep equal rule IDs in different scopes apart.
+    final periodRules = <FinanceRecurrenceRule>[
+      for (final sourceId
+          in projection == null
+              ? {scope.id}
+              : projection.accountScopeIds.values.toSet())
+        if (state.scopes.any(
+              (source) =>
+                  source.id == sourceId &&
+                  source.canRead &&
+                  !source.archived &&
+                  !source.deleted &&
+                  !source.revoked,
+            ) &&
+            state.financePolicyForScope(sourceId).canRead &&
+            state.financeSnapshotComplete[sourceId] == true)
+          for (final rule
+              in state.dataForScope(sourceId).financeRecurrenceRules)
+            if (projection == null)
+              rule
+            else
+              FinanceRecurrenceRule(
+                id: scopedFinanceDisplayId(sourceId, rule.id),
+                title: rule.title,
+                kind: rule.kind,
+                ledgerAccountId: rule.ledgerAccountId == null
+                    ? null
+                    : scopedFinanceDisplayId(sourceId, rule.ledgerAccountId!),
+                currency: rule.currency,
+                estimatedAmountMinor: rule.estimatedAmountMinor,
+                loanPrincipalMinor: rule.loanPrincipalMinor,
+                startYear: rule.startYear,
+                startMonth: rule.startMonth,
+                monthDay: rule.monthDay,
+                endYear: rule.endYear,
+                endMonth: rule.endMonth,
+                active: rule.active,
+                remindersEnabled: rule.remindersEnabled,
+                reminderMinuteOfDay: rule.reminderMinuteOfDay,
+                revision: rule.revision,
+                createdAt: rule.createdAt,
+                updatedAt: rule.updatedAt,
+              ),
+    ];
     SharedFinanceActions sourceActions(String? sourceId) {
       final id = sourceId ?? scope.id;
       final target = state.scopes.where((s) => s.id == id).firstOrNull ?? scope;
@@ -217,51 +264,15 @@ class SharedFinanceWorkspace extends ConsumerWidget {
         else if (state.financeSnapshotComplete[scope.id] != true) ...[
           Text(l.financeLoadingSnapshot),
         ] else ...[
-          if (!readOnly && !isProject && children.isEmpty)
-            FinancePlanningPanel(
-              key: ValueKey(
-                'shared-planning-${state.session!.partition}-${scope.id}',
-              ),
-              snapshot: sharedFinancePlanningSnapshot(state, scope.id),
-              sharedScopeId: scope.id,
-              payments: payments,
-              forecastAvailable: cashAvailable,
-            ),
-          if (!readOnly &&
-              (isProject || children.isNotEmpty) &&
-              (data.financeAccounts.isNotEmpty ||
-                  data.financeRecurrenceRules.isNotEmpty))
-            ExpansionTile(
-              title: Text(
-                isProject
-                    ? '${l.financeLegacyProjectAccount} · ${l.financePlanTitle}'
-                    : l.financePlanTitle,
-              ),
-              children: [
-                FinancePlanningPanel(
-                  key: ValueKey(
-                    'legacy-planning-${state.session!.partition}-${scope.id}',
-                  ),
-                  snapshot: sharedFinancePlanningSnapshot(state, scope.id),
-                  sharedScopeId: scope.id,
-                  forecastAvailable: false,
-                  allowAccountCreation:
-                      !isProject || scope.parentSpaceId == null,
-                ),
-              ],
-            ),
-          if (!readOnly &&
-              payments != null &&
-              (policy.linkedPaymentsRequired ||
-                  payments.events.isNotEmpty ||
-                  payments.projections.isNotEmpty ||
-                  payments.pendingCount > 0))
-            LinkedPaymentsSection(space: paymentSpace, snapshot: payments),
           if (isProject) ...[
-            Text(
-              scope.parentSpaceId != null
-                  ? l.financeProjectMovementDescription
-                  : l.financeSharedAccountsDescription,
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FinanceHelpButton(
+                title: l.financeProjectOverview,
+                message: scope.parentSpaceId != null
+                    ? l.financeProjectMovementDescription
+                    : l.financeSharedAccountsDescription,
+              ),
             ),
             if (!state.organizationFinanceSupported &&
                 scope.parentSpaceId != null)
@@ -399,6 +410,7 @@ class SharedFinanceWorkspace extends ConsumerWidget {
             partition: state.session!.partition,
             accounts: accounts,
             entries: entries,
+            recurrenceRules: periodRules,
             transfers: projection?.transfers ?? data.financeTransfers,
             people: [
               for (final m
@@ -451,6 +463,50 @@ class SharedFinanceWorkspace extends ConsumerWidget {
               sourceActions(sourceId).audit(originalId);
             },
           ),
+          if (!readOnly &&
+              (!isProject && children.isEmpty ||
+                  data.financeAccounts.isNotEmpty ||
+                  data.financeRecurrenceRules.isNotEmpty))
+            ExpansionTile(
+              key: ValueKey('shared-finance-planning-${scope.id}'),
+              maintainState: true,
+              tilePadding: EdgeInsets.zero,
+              title: Text(l.financeOverviewPlanning),
+              children: [
+                FinancePlanningPanel(
+                  key: ValueKey(
+                    'shared-planning-${state.session!.partition}-${scope.id}',
+                  ),
+                  snapshot: sharedFinancePlanningSnapshot(state, scope.id),
+                  sharedScopeId: scope.id,
+                  payments: !isProject && children.isEmpty ? payments : null,
+                  forecastAvailable:
+                      !isProject && children.isEmpty && cashAvailable,
+                  showForecast: false,
+                  allowAccountCreation:
+                      !isProject || scope.parentSpaceId == null,
+                ),
+              ],
+            ),
+          if (!readOnly &&
+              payments != null &&
+              (policy.linkedPaymentsRequired ||
+                  payments.events.isNotEmpty ||
+                  payments.projections.isNotEmpty ||
+                  payments.pendingCount > 0))
+            ExpansionTile(
+              key: ValueKey('shared-finance-payments-${scope.id}'),
+              maintainState: true,
+              tilePadding: EdgeInsets.zero,
+              title: Text(l.paymentLinkedPayments),
+              initiallyExpanded:
+                  !payments.fresh ||
+                  !payments.complete ||
+                  payments.pendingCount > 0,
+              children: [
+                LinkedPaymentsSection(space: paymentSpace, snapshot: payments),
+              ],
+            ),
         ],
       ],
     );

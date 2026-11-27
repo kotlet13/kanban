@@ -581,7 +581,12 @@ class _SharingMembersPageState extends ConsumerState<SharingMembersPage>
                               ? l.sharingExpired
                               : '${resent ? '${l.sharingInvitationResent} · ' : ''}${l.sharingExpires} ${organizerDate(context, invitation.expiresAt.toLocal())} ${TimeOfDay.fromDateTime(invitation.expiresAt.toLocal()).format(context)}'}',
                         ),
-                        if (invitation.pendingKeys &&
+                        if (invitation.role == SharedRole.viewer &&
+                            invitation.revokedAt == null &&
+                            invitation.acceptedAt == null)
+                          Text(l.sharingRetiredInvitation),
+                        if (invitation.role == SharedRole.member &&
+                            invitation.pendingKeys &&
                             invitation.revokedAt == null &&
                             invitation.acceptedAt == null)
                           Padding(
@@ -627,7 +632,8 @@ class _SharingMembersPageState extends ConsumerState<SharingMembersPage>
                             invitation.revokedAt == null
                         ? Wrap(
                             children: [
-                              if (invitation.contractVersion == 3 &&
+                              if (invitation.role == SharedRole.member &&
+                                  invitation.contractVersion == 3 &&
                                   ref
                                           .read(collaborationProvider)
                                           .valueOrNull

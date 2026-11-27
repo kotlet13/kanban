@@ -52,14 +52,8 @@ extension CollaborationBackupActions on CollaborationRepository {
       'scopes',
     ).map((r) => r['id'] as String).toSet();
     for (final scope in scopeIds) {
-      final rows = await database.rows(
-        'SELECT data FROM scopes WHERE partition=? AND id=?',
-        [p, scope],
-      );
-      if (rows.isEmpty ||
-          SharedScope.fromJson(
-            CollaborationRepository._map(rows.single['data']),
-          ).revoked) {
+      final current = await _storedScope(p, scope);
+      if (current == null || !current.canRead) {
         throw const CollaborationException('permission_revoked');
       }
       if (backupRows(
@@ -75,10 +69,7 @@ extension CollaborationBackupActions on CollaborationRepository {
           throw const CollaborationException('unsupported_version');
         }
         if (_organizationFinanceSupported &&
-            SharedScope.fromJson(
-                  CollaborationRepository._map(rows.single['data']),
-                ).kind ==
-                SharedScopeKind.project) {
+            current.kind == SharedScopeKind.project) {
           // Selector metadata is refetched under the live identity. The backup
           // cannot restore grants or cached parent account projections.
           await _fetchFinanceAccountChoices(session, epoch, scope);
@@ -111,22 +102,20 @@ extension CollaborationBackupActions on CollaborationRepository {
             'SELECT data,blocked FROM scopes WHERE partition=? AND id=?',
             [p, scope],
           );
-          if (rows.isEmpty ||
-              (writableScopeIds.contains(scope) &&
-                  rows.single['blocked'] == 1) ||
-              (writableScopeIds.contains(scope) &&
-                  !SharedScope.fromJson(
+          final current = rows.isEmpty
+              ? null
+              : await database.resolveCachedParent(
+                  p,
+                  SharedScope.fromJson(
                     CollaborationRepository._map(rows.single['data']),
-                  ).canEdit)) {
+                  ),
+                );
+          if (current == null ||
+              !current.canRead ||
+              (writableScopeIds.contains(scope) &&
+                  (rows.single['blocked'] == 1 || !current.canEdit)) ||
+              (draftScopeIds.contains(scope) && current.blocked)) {
             throw const CollaborationException('permission_revoked');
-          }
-          if (draftScopeIds.contains(scope)) {
-            final current = SharedScope.fromJson(
-              CollaborationRepository._map(rows.single['data']),
-            );
-            if (!current.canRead || current.deleted || current.blocked) {
-              throw const CollaborationException('permission_revoked');
-            }
           }
           if (generations.containsKey(scope) &&
               (generations[scope] != await _financeAccessGeneration(p, scope) ||

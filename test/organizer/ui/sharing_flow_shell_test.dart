@@ -179,7 +179,7 @@ void main() {
             invitationId: 'notice-test',
             contractVersion: 3,
             accessScope: 'space',
-            role: SharedRole.viewer,
+            role: SharedRole.member,
             expiresAt: DateTime.utc(2099),
             registrationAllowed: false,
             requiresExplicitAcceptance: true,

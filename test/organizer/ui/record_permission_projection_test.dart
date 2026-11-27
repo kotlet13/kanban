@@ -85,16 +85,16 @@ void main() {
     },
   );
   test(
-    'viewer author and assigned task remain editable but revoked owner does not',
+    'retired direct readers and revoked owners cannot edit their own or assigned records',
     () {
       final viewer = fixture(role: SharedRole.viewer);
       expect(
         canEditSharedRecord(viewer, sharingScopeId, 'idea', 'own'),
-        isTrue,
+        isFalse,
       );
       expect(
         canEditSharedRecord(viewer, sharingScopeId, 'task', 'assigned'),
-        isTrue,
+        isFalse,
       );
       expect(
         canEditSharedRecord(viewer, sharingScopeId, 'idea', 'other'),

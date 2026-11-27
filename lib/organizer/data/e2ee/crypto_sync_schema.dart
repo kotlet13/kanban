@@ -132,7 +132,7 @@ const cryptoSyncSchema = <String>[
     FOREIGN KEY(partition,request_id) REFERENCES crypto_outbox(partition,request_id))''',
   '''CREATE TABLE crypto_outbox_reconciliations (
     partition TEXT NOT NULL,old_request_id TEXT NOT NULL,new_request_id TEXT NOT NULL,
-    reason TEXT NOT NULL CHECK(reason='definitive_rejection'),
+    reason TEXT NOT NULL CHECK(reason IN ('definitive_rejection','record_policy_upgrade')),
     PRIMARY KEY(partition,old_request_id),UNIQUE(partition,new_request_id))''',
   '''CREATE TABLE crypto_received_candidates (
     partition TEXT NOT NULL,scope_id TEXT NOT NULL,domain TEXT NOT NULL,

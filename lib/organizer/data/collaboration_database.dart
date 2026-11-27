@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'collaboration_database_version.dart';
 import 'e2ee/crypto_sync_schema.dart';
 import 'package:drift/drift.dart';
-import '../domain/collaboration_models.dart' show AccountSession;
+import '../domain/collaboration_models.dart' show AccountSession, SharedScope;
 
 /// Captured account binding; workspace selection is deliberately independent.
 typedef LocalSyncWorkIdentity = ({
@@ -25,7 +27,7 @@ typedef _DocumentChange = ({
 class CollaborationDatabase extends GeneratedDatabase {
   CollaborationDatabase(super.executor);
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => collaborationDatabaseSchemaVersion;
   String selectedLocalWorkspaceId = 'local';
   bool localSelectionLoaded = false;
   void activateLocalWorkspace(String id) {
@@ -243,7 +245,7 @@ class CollaborationDatabase extends GeneratedDatabase {
       }
     },
     onUpgrade: (_, from, to) async {
-      if (from < 1 || from > 10 || to != 11) {
+      if (from < 1 || from > 11 || to != 12) {
         throw const FormatException('Unsupported shared database schema');
       }
       if (from < 2) {
@@ -291,6 +293,27 @@ class CollaborationDatabase extends GeneratedDatabase {
         for (final statement in cryptoSyncSchema) {
           await customStatement(statement);
         }
+      }
+      if (from == 11) {
+        // Only the reconciliation reason constraint changes. Preserve every
+        // immutable request and existing link; publish the table atomically.
+        await transaction(() async {
+          await customStatement(
+            'ALTER TABLE crypto_outbox_reconciliations RENAME TO crypto_outbox_reconciliations_v11',
+          );
+          await customStatement(
+            cryptoSyncSchema.singleWhere(
+              (sql) => sql.startsWith(
+                'CREATE TABLE crypto_outbox_reconciliations (',
+              ),
+            ),
+          );
+          await customStatement(
+            'INSERT INTO crypto_outbox_reconciliations(partition,old_request_id,new_request_id,reason) '
+            'SELECT partition,old_request_id,new_request_id,reason FROM crypto_outbox_reconciliations_v11',
+          );
+          await customStatement('DROP TABLE crypto_outbox_reconciliations_v11');
+        });
       }
     },
     beforeOpen: (_) async {
@@ -382,6 +405,25 @@ class CollaborationDatabase extends GeneratedDatabase {
     'CREATE TABLE idea_assets(workspace TEXT NOT NULL,sha256 TEXT NOT NULL,metadata TEXT NOT NULL,bytes BLOB NOT NULL,PRIMARY KEY(workspace,sha256))',
     'CREATE TABLE idea_drafts(workspace TEXT NOT NULL,id TEXT NOT NULL,payload TEXT NOT NULL,base TEXT,PRIMARY KEY(workspace,id))',
   ];
+
+  Future<SharedScope> resolveCachedParent(
+    String partition,
+    SharedScope scope,
+  ) async {
+    if (!scope.requiresCachedParent || scope.revoked) return scope;
+    final parent = await rows(
+      'SELECT data FROM scopes WHERE partition=? AND id=?',
+      [partition, scope.parentSpaceId],
+    );
+    return scope.resolveCachedParent(
+      parent.isEmpty
+          ? null
+          : SharedScope.fromJson(
+              jsonDecode(parent.single['data'] as String)
+                  as Map<String, dynamic>,
+            ),
+    );
+  }
 
   Future<List<Map<String, dynamic>>> rows(
     String sql, [

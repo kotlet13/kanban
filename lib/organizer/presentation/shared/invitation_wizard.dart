@@ -201,6 +201,15 @@ class _InvitationWizardState extends ConsumerState<InvitationWizard>
       _verifiedLink?.token == _link?.token &&
       _sameServer(_verifiedLink?.serverUrl, _link?.serverUrl) &&
       _matchingSession;
+  bool get _retiredInvitation {
+    if (_preview == null) return false;
+    if (_preview!.contractVersion == 4) {
+      return _reviewMatchesCurrent &&
+          verifiedInvitationPayload(_verifiedInvitation!)['role'] != 'member';
+    }
+    return _preview!.role != SharedRole.member;
+  }
+
   bool get _hasMatchedRecipient {
     if (!_matchingSession) return false;
     if (_joined || _acceptedRecipientIdentity == _identity) return true;
@@ -1148,6 +1157,7 @@ class _InvitationWizardState extends ConsumerState<InvitationWizard>
                         ],
                       ],
                       const SizedBox(height: 16),
+                      if (_retiredInvitation) Text(l.sharingRetiredInvitation),
                       if (!auth) ...[
                         if (_declined) ...[
                           Text(l.invitationFlowDeclined),
@@ -1167,6 +1177,7 @@ class _InvitationWizardState extends ConsumerState<InvitationWizard>
                             key: const ValueKey('invitation-flow-join'),
                             onPressed:
                                 _busy ||
+                                    _retiredInvitation ||
                                     isSharingIdentityChanged(_lastError) ||
                                     (_preview?.contractVersion == 4 &&
                                         !_joined &&
@@ -1233,7 +1244,8 @@ class _InvitationWizardState extends ConsumerState<InvitationWizard>
                             onPressed: _busy ? null : () => _chooseAuth(false),
                             child: Text(l.emailInviteHaveAccount),
                           ),
-                          if (_preview?.canRegister == true)
+                          if (_preview?.canRegister == true &&
+                              _preview?.role == SharedRole.member)
                             OutlinedButton(
                               key: const ValueKey(
                                 'invitation-flow-register-choice',

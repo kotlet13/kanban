@@ -52,6 +52,7 @@ Future<void> openFromAccounts(WidgetTester tester) async {
   await tester.ensureVisible(overview);
   await tester.tap(overview);
   await tester.pumpAndSettle();
+  await finance.showLedgerEntries(tester);
 }
 
 void main() {
@@ -71,6 +72,7 @@ void main() {
       );
       await tester.tap(find.text('Open overview'));
       await tester.pumpAndSettle();
+      await finance.showLedgerEntries(tester);
       expect(find.textContaining('987.66'), findsWidgets);
       controller.replace(accountOverviewState(complete: false));
       await tester.pumpAndSettle();
@@ -135,6 +137,7 @@ void main() {
       );
       await tester.tap(find.text('Open overview'));
       await tester.pumpAndSettle();
+      await finance.showLedgerEntries(tester);
       final ledger = tester.widget<SharedFinanceLedger>(
         find.byType(SharedFinanceLedger),
       );
@@ -166,6 +169,7 @@ void main() {
       );
       await tester.tap(find.text('Open overview'));
       await tester.pumpAndSettle();
+      await finance.showLedgerEntries(tester);
       expect(find.text('test fin 25'), findsOneWidget);
       controller.replace(finance.fixture(projectOnly: true));
       await tester.pumpAndSettle();

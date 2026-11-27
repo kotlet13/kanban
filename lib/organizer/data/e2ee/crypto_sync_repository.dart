@@ -47,6 +47,44 @@ class CryptoReadContext {
   final String headHash;
 }
 
+/// The first current (unselected) inventory page that proved the requested
+/// transport range empty. Checkpoint publication still validates its descriptors.
+class CryptoPulledInventory {
+  CryptoPulledInventory._(
+    this._session,
+    this._scope,
+    this._read,
+    this._page,
+    this._leaseCurrent,
+  );
+  final DeviceSession _session;
+  final String _scope;
+  final CryptoReadContext _read;
+  final Future<bool> Function() _leaseCurrent;
+  Map<String, dynamic>? _page;
+
+  Future<Map<String, dynamic>?> take(
+    DeviceSession session,
+    String scope,
+    String domain,
+    CryptoReadContext read,
+  ) async {
+    if (!identical(session, _session) ||
+        scope != _scope ||
+        domain != 'content' ||
+        !_sameRead(read, _read))
+      return null;
+    final page = _page;
+    _page = null;
+    return page != null && await _leaseCurrent() ? page : null;
+  }
+}
+
+bool _sameRead(CryptoReadContext a, CryptoReadContext b) =>
+    a.epoch == b.epoch &&
+    a.headHash == b.headHash &&
+    a.accessRevision == b.accessRevision;
+
 class CryptoKeyLease {
   CryptoKeyLease.owned(this.key) : owned = true;
   CryptoKeyLease.borrowed(this.key) : owned = false;
@@ -946,6 +984,7 @@ class CryptoSyncRepository {
     required Set<String> requestIds,
     Future<void> Function()? checkCurrent,
     Future<void> Function(String requestId, bool applied)? onTerminal,
+    void Function(String requestId)? onBoundUnknown,
     bool settleRejected = true,
   }) {
     final selected = Set<String>.unmodifiable(requestIds);
@@ -955,6 +994,7 @@ class CryptoSyncRepository {
         terminalOnly: true,
         checkCurrent: checkCurrent,
         onTerminal: onTerminal,
+        onBoundUnknown: onBoundUnknown,
         settleRejected: settleRejected,
       ),
     );
@@ -983,6 +1023,20 @@ class CryptoSyncRepository {
       );
     });
   }
+
+  /// A downloaded current attestation can outlive the response to its own
+  /// submission. Only this exact device's unchanged pending checkpoint may
+  /// be retried, after a matching unknown receipt and fresh write checks.
+  Future<void> reconcileCurrentCheckpoint({
+    required String requestId,
+    required Future<bool> Function(Map<String, Object?>) stillCurrent,
+  }) => _exclusive(
+    () => _deliver(
+      requestIds: {requestId},
+      terminalOnly: true,
+      retryCheckpoint: stillCurrent,
+    ),
+  );
 
   /// Read-only final check for an operation-owned supersession proof. Unknown
   /// is never an applied receipt and does not change any queue state here.
@@ -1072,6 +1126,8 @@ class CryptoSyncRepository {
     HeldCommandObserver? observe,
     Future<void> Function()? checkCurrent,
     Future<void> Function(String requestId, bool applied)? onTerminal,
+    void Function(String requestId)? onBoundUnknown,
+    Future<bool> Function(Map<String, Object?>)? retryCheckpoint,
     bool settleRejected = true,
   }) async {
     await for (final row
@@ -1159,13 +1215,29 @@ class CryptoSyncRepository {
       report();
       if (receipt['outcome'] == 'unknown') {
         final explicitHeld = resumeHeld && _canResumeHeld(row);
-        if (terminalOnly && !explicitHeld) {
+        final boundUnknown =
+            receipt.length == 2 && receipt['requestId'] == row['request_id'];
+        final retryCurrent =
+            retryCheckpoint != null &&
+            boundUnknown &&
+            row['operation'] == 'crypto2.domain.checkpoint' &&
+            row['state'] == 'pending' &&
+            row['response'] == null &&
+            await retryCheckpoint(row);
+        if (terminalOnly && !explicitHeld && !retryCurrent) {
+          if (onBoundUnknown != null && boundUnknown) {
+            await checkCurrent?.call();
+            _current();
+            onBoundUnknown(row['request_id'] as String);
+          }
           resumeResult = HeldResumeResult.ineligible;
           report();
           continue;
         }
         final fresh = beforeDelivery;
-        if (fresh == null || (explicitHeld && heldSignerPublicKey == null)) {
+        final verifyLocalSigner = explicitHeld || retryCurrent;
+        if (fresh == null ||
+            (verifyLocalSigner && heldSignerPublicKey == null)) {
           throw const CryptoAuthorityPending(
             'crypto_delivery_reconciliation_required',
           );
@@ -1190,7 +1262,7 @@ class CryptoSyncRepository {
         }
 
         try {
-          if (explicitHeld) {
+          if (verifyLocalSigner) {
             final command =
                 CryptoJson.decode(cryptoBase64(signed['commandBase64'])) as Map;
             if (command['deviceId'] != session.profile.deviceId) {
@@ -1200,7 +1272,7 @@ class CryptoSyncRepository {
           await fresh(signed);
           await checkCurrent?.call();
           _current();
-          if (explicitHeld) {
+          if (verifyLocalSigner) {
             crypto.verifyDomain(
               signed,
               await heldSignerPublicKey!(),
@@ -1249,6 +1321,8 @@ class CryptoSyncRepository {
             });
           }
           await checkCurrent?.call();
+          if (retryCurrent && !await retryCheckpoint(row)) continue;
+          _current();
           resumeResult = HeldResumeResult.sending;
           report();
           await _call(row['operation'] as String, {...signed, ...sidecar});
@@ -1391,10 +1465,64 @@ class CryptoSyncRepository {
         _pull(scopeId: scopeId, domain: domain, accessRevision: accessRevision),
   );
 
-  Future<void> _pull({
+  Future<CryptoPulledInventory?> pullAfterShoppingUpload({
+    required String scopeId,
+    required int accessRevision,
+    required CryptoReadContext uploaded,
+    required Future<bool> Function() leaseCurrent,
+  }) => _exclusive(
+    () => _pull(
+      scopeId: scopeId,
+      domain: 'content',
+      accessRevision: accessRevision,
+      uploaded: uploaded,
+      leaseCurrent: leaseCurrent,
+    ),
+  );
+
+  // Both current endpoints authorize this actor against this head and read
+  // the same per-domain sequence. At that sequence there is no later record
+  // or moderation notice. This request must bypass all inventory caches.
+  Future<CryptoPulledInventory?> _inventoryAtCursor(
+    String scope,
+    CryptoReadContext read,
+    int cursor,
+    Future<bool> Function() leaseCurrent,
+  ) async {
+    try {
+      final page = await _call('crypto2.domain.inventory', {
+        'scopeId': scope,
+        'domain': 'content',
+        'accessRevision': read.accessRevision,
+        'limit': 50,
+      });
+      if (page['scopeId'] == scope &&
+          page['domain'] == 'content' &&
+          page['membershipHeadHash'] == read.headHash &&
+          page['epoch'] == read.epoch &&
+          page['scopeSequence'] is int &&
+          page['scopeSequence'] == cursor) {
+        return CryptoPulledInventory._(
+          session,
+          scope,
+          read,
+          page,
+          leaseCurrent,
+        );
+      }
+      return null;
+    } on CollaborationApiException catch (error) {
+      if (error.code != 'unsupported_operation') rethrow;
+      return null;
+    }
+  }
+
+  Future<CryptoPulledInventory?> _pull({
     required String scopeId,
     required String domain,
     required int accessRevision,
+    CryptoReadContext? uploaded,
+    Future<bool> Function()? leaseCurrent,
   }) async {
     if (!['content', 'finance'].contains(domain)) {
       throw const FormatException('crypto_domain');
@@ -1416,15 +1544,41 @@ class CryptoSyncRepository {
     final siblingBudget = CryptoProjectionHistoryBudget();
     final recordPolicySupported = await supportsRecordPolicy?.call() ?? false;
     _current();
+    CryptoPulledInventory? inventory;
+    if (uploaded != null &&
+        recordPolicySupported &&
+        _sameRead(trusted, uploaded) &&
+        state?['floor'] == trusted.epoch &&
+        state?['access_revision'] == accessRevision &&
+        state?['scope_sequence'] == cursor &&
+        projectionCursor == cursor &&
+        leaseCurrent != null &&
+        await leaseCurrent()) {
+      inventory = await _inventoryAtCursor(
+        scopeId,
+        trusted,
+        cursor,
+        leaseCurrent,
+      );
+    }
     while (true) {
-      final page = await _call('crypto2.records.pull', {
-        'scopeId': scopeId,
-        'domain': domain,
-        'accessRevision': accessRevision,
-        'cursor': cursor,
-        'limit': 20,
-        if (recordPolicySupported) 'supportedRecordPolicyVersion': 1,
-      });
+      final page = inventory != null
+          ? <String, dynamic>{
+              'cursor': cursor,
+              'scopeSequence': cursor,
+              'epoch': trusted.epoch,
+              'accessRevision': accessRevision,
+              'records': const [],
+              'hasMore': false,
+            }
+          : await _call('crypto2.records.pull', {
+              'scopeId': scopeId,
+              'domain': domain,
+              'accessRevision': accessRevision,
+              'cursor': cursor,
+              'limit': 20,
+              if (recordPolicySupported) 'supportedRecordPolicyVersion': 1,
+            });
       final next = page['cursor'],
           sequence = page['scopeSequence'],
           epoch = page['epoch'],
@@ -2010,5 +2164,6 @@ class CryptoSyncRepository {
       state = await store.scope(scopeId, domain);
       if (page['hasMore'] == false) break;
     }
+    return inventory;
   }
 }

@@ -1,11 +1,14 @@
 import 'dart:convert';
+import 'dart:ui' show Locale;
 
 import 'package:flutter/foundation.dart';
+import '../../l10n/app_localizations.dart';
 import '../data/local_vault_preferences.dart';
 
 import '../domain/notification_models.dart';
 import '../domain/remote_push_models.dart';
 import 'local_notification_scheduler.dart';
+import 'reminder_notice_copy.dart';
 
 /// Reconciles the nearest 60 requests (below Apple's 64 pending limit), using
 /// persistent integer IDs. Titles/bodies are generic; routing holds references.
@@ -154,8 +157,13 @@ class LocalNotificationAdapter {
       // Grouping upgrades apply only to future schedules. A due/delivered
       // request keeps its old presentation and must not be re-alerted.
       if (oldTimezone == null ||
-          comparableOld !=
-              _fingerprint(request, oldTimezone, includeGrouping: false)) {
+          (comparableOld !=
+                  _fingerprint(request, oldTimezone, includeGrouping: false) &&
+              !_samePastReminderWithLegacyCopy(
+                comparableOld,
+                request,
+                oldTimezone,
+              ))) {
         await scheduler.cancel(ids[key]!);
         ids.remove(key);
         fingerprints.remove(key);
@@ -273,6 +281,39 @@ class LocalNotificationAdapter {
   }
 
   static const _darwinThreadContract = 'darwin-shared-thread-sha256-v1';
+
+  /// A wording upgrade must not remove a due inexact alarm or a delivered
+  /// reminder. Only the known previous safe copy may differ; the original
+  /// fingerprint stays stored because its OS presentation has not changed.
+  bool _samePastReminderWithLegacyCopy(
+    String? previous,
+    LocalNotificationRequest request,
+    String timezone,
+  ) {
+    if (!const ['sl', 'en'].contains(request.languageCode)) return false;
+    final copy = ReminderNoticeCopy(request.languageCode);
+    if (request.title !=
+            copy.title(ReminderNoticeCopy.kindForPlan(request.plan)) ||
+        request.body != copy.body) {
+      return false;
+    }
+    try {
+      final fields = jsonDecode(previous ?? '') as List;
+      final oldCopy = lookupAppLocalizations(Locale(request.languageCode));
+      if (fields.length != 7 ||
+          fields[2] != 'Jivie' ||
+          fields[3] != oldCopy.notificationPrivateReminder) {
+        return false;
+      }
+      fields[2] = request.title;
+      fields[3] = request.body;
+      return jsonEncode(fields) ==
+          _fingerprint(request, timezone, includeGrouping: false);
+    } catch (_) {
+      return false;
+    }
+  }
+
   String _fingerprint(
     LocalNotificationRequest request,
     String timezone, {

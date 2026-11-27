@@ -15,15 +15,18 @@ class ProjectMenuController extends SharingUiController {
            session: sharingSession(),
            selectedSpaceId: sharingScopeId,
            scopes: [
-             SharedScope(
-               id: sharingScopeId,
-               name: 'Spletna stran',
-               kind: inline
-                   ? SharedScopeKind.household
-                   : SharedScopeKind.project,
-               projectRootId: inline ? null : 'project',
-               role: role,
-             ),
+             if (role == SharedRole.viewer)
+               sharingLeadershipProject(projectRootId: 'project')
+             else
+               SharedScope(
+                 id: sharingScopeId,
+                 name: 'Spletna stran',
+                 kind: inline
+                     ? SharedScopeKind.household
+                     : SharedScopeKind.project,
+                 projectRootId: inline ? null : 'project',
+                 role: role,
+               ),
            ],
            data: {
              sharingScopeId: SharedScopeData(projects: sharingData().projects),
@@ -140,17 +143,18 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
-  testWidgets('reader keeps one report menu without management actions', (
-    tester,
-  ) async {
-    await host(tester, ProjectMenuController(role: SharedRole.viewer), 390);
-    expect(find.byIcon(Icons.more_horiz), findsOneWidget);
-    await openMenu(tester);
-    expect(find.text('Prijavi vsebino'), findsOneWidget);
-    for (final label in ['Uredi projekt', 'Arhiviraj', 'Izbriši']) {
-      expect(find.text(label), findsNothing);
-    }
-  });
+  testWidgets(
+    'organization leader with project read access keeps one report menu without management actions',
+    (tester) async {
+      await host(tester, ProjectMenuController(role: SharedRole.viewer), 390);
+      expect(find.byIcon(Icons.more_horiz), findsOneWidget);
+      await openMenu(tester);
+      expect(find.text('Prijavi vsebino'), findsOneWidget);
+      for (final label in ['Uredi projekt', 'Arhiviraj', 'Izbriši']) {
+        expect(find.text(label), findsNothing);
+      }
+    },
+  );
   testWidgets(
     'inline project deletion targets the project and never its parent space',
     (tester) async {

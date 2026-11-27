@@ -8,20 +8,21 @@ import 'package:kanban/organizer/data/collaboration_repository.dart';
 import 'package:kanban/organizer/state/collaboration_provider.dart';
 import '../data/collaboration_repository_test.dart'
     show FakeServer, FakeTransport, MemorySessionStore;
+import '../support/synthetic_content_route_guard.dart';
 
 class BackgroundRefreshRepository extends CollaborationRepository {
   BackgroundRefreshRepository(
     super.database,
     super.transport,
     super.sessionStore,
-  );
+  ) : super(contentRouteGuard: const SyntheticContentRouteGuard());
   Future<void> Function()? nextRefresh;
   @override
-  Future<void> refreshLocal() async {
+  Future<void> refreshLocal({Set<String>? scopeIds}) async {
     final hook = nextRefresh;
     nextRefresh = null;
     await hook?.call();
-    await super.refreshLocal();
+    await super.refreshLocal(scopeIds: scopeIds);
   }
 }
 
@@ -31,11 +32,12 @@ void main() {
   const serverUrl = 'https://synthetic.invalid/';
   late BackgroundRefreshRepository repository;
   late ProviderContainer container;
+  late FakeTransport transport;
   late CollaborationController controller;
   Future<void> open({Future<void> Function()? initialRefresh}) async {
     repository = BackgroundRefreshRepository(
       CollaborationDatabase(NativeDatabase.memory()),
-      FakeTransport(FakeServer()),
+      transport = FakeTransport(FakeServer()),
       MemorySessionStore(),
     );
     await repository.initialize();
@@ -106,11 +108,18 @@ void main() {
           throw const CollaborationException('network');
         },
       );
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
       await started.future;
-      await login('bob');
-      await settle();
+      final changed = repository.changes.firstWhere(
+        (_) => repository.state.session?.username == 'bob',
+      );
+      final switched = login('bob');
+      await changed;
       expect(repository.state.session?.username, 'bob');
       release.complete();
+      await switched;
       await settle();
       expect(container.read(collaborationBackgroundErrorProvider), isNull);
     },
@@ -125,22 +134,39 @@ void main() {
           await release.future;
         },
       );
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
       await started.future;
-      await login('bob');
-      await settle();
+      final changed = repository.changes.firstWhere(
+        (_) => repository.state.session?.username == 'bob',
+      );
+      final switched = login('bob');
+      await changed;
       final currentError = const CollaborationException('invalid_response');
       container.read(collaborationBackgroundErrorProvider.notifier).state =
           currentError;
+      final newStarted = Completer<void>(), newRelease = Completer<void>();
+      addTearDown(() {
+        if (!newRelease.isCompleted) newRelease.complete();
+      });
+      repository.nextRefresh = () async {
+        newStarted.complete();
+        await newRelease.future;
+      };
       release.complete();
+      await newStarted.future;
       await settle();
       expect(
         container.read(collaborationBackgroundErrorProvider),
         same(currentError),
       );
+      newRelease.complete();
+      await switched;
     },
   );
   test(
-    'manual sync clears background error of its own identity and retains repository errors separately',
+    'manual sync clears the current account error on success and reports network when offline',
     () async {
       await open(
         initialRefresh: () async {
@@ -151,10 +177,13 @@ void main() {
       expect(container.read(collaborationBackgroundErrorProvider), isNotNull);
       await controller.syncNow();
       expect(container.read(collaborationBackgroundErrorProvider), isNull);
-      (repository.transport as FakeTransport).offline = true;
+      transport.offline = true;
       await controller.syncNow();
       expect(repository.state.lastError?.code, 'network');
-      expect(container.read(collaborationBackgroundErrorProvider), isNull);
+      expect(
+        container.read(collaborationBackgroundErrorProvider),
+        isA<CollaborationException>().having((e) => e.code, 'code', 'network'),
+      );
     },
   );
 }

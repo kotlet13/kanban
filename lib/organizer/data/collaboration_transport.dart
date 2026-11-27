@@ -1,3 +1,4 @@
+import '../diagnostics/notification_open_timing.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -7,6 +8,12 @@ class CollaborationApiException extends CollaborationException {
   const CollaborationApiException(super.code, {this.details = const {}});
   final Map<String, dynamic> details;
 }
+
+/// A temporary delivery/backoff failure is not evidence of changed authority.
+/// Native denials, malformed evidence and unknown failures are never included.
+bool isCollaborationAvailabilityFailure(Object error) =>
+    error is CollaborationException &&
+    (error.code == 'network' || error.code == 'rate_limited');
 
 final _rateLimitPauseZone = Object();
 
@@ -126,36 +133,52 @@ class HttpCollaborationTransport
     required String? token,
     required bool allowLocalHttp,
     CollaborationAttemptGate? gate,
-  }) async {
-    final encoded = jsonEncode({'v': 1, 'op': operation, 'params': params});
-    final pause =
-        Zone.current[_rateLimitPauseZone] as Future<void> Function(int)?;
-    while (true) {
-      try {
-        Future<Map<String, dynamic>> send() {
-          onAttempt?.call(operation);
-          return _callOnce(
-            serverUrl: serverUrl,
-            requestBody: encoded,
-            token: token,
-            allowLocalHttp: allowLocalHttp,
+  }) => NotificationOpenTiming.measure(
+    NotificationTimingStage.transport,
+    () async {
+      final encoded = jsonEncode({'v': 1, 'op': operation, 'params': params});
+      final pause =
+          Zone.current[_rateLimitPauseZone] as Future<void> Function(int)?;
+      while (true) {
+        try {
+          Future<Map<String, dynamic>> send() {
+            onAttempt?.call(operation);
+            return NotificationOpenTiming.measure(
+              NotificationTimingStage.httpAttempt,
+              () => _callOnce(
+                serverUrl: serverUrl,
+                requestBody: encoded,
+                token: token,
+                allowLocalHttp: allowLocalHttp,
+              ),
+              operation: operation,
+            );
+          }
+
+          // The scheduler can invoke this closure from a different async job.
+          // Bind diagnostics to the caller, without changing the ordinary build.
+          final attempt = NotificationOpenTiming.enabled
+              ? Zone.current.bindCallback(send)
+              : send;
+          return await (gate == null ? attempt() : gate(attempt));
+        } on CollaborationApiException catch (error) {
+          final retry = error.details['retryAfter'];
+          if (pause == null ||
+              error.code != 'rate_limited' ||
+              retry is! int ||
+              retry < 1 ||
+              retry > 60) {
+            rethrow;
+          }
+          await NotificationOpenTiming.measure(
+            NotificationTimingStage.ratePause,
+            () => pause(retry),
           );
         }
-
-        return await (gate == null ? send() : gate(send));
-      } on CollaborationApiException catch (error) {
-        final retry = error.details['retryAfter'];
-        if (pause == null ||
-            error.code != 'rate_limited' ||
-            retry is! int ||
-            retry < 1 ||
-            retry > 60) {
-          rethrow;
-        }
-        await pause(retry);
       }
-    }
-  }
+    },
+    operation: operation,
+  );
 
   Future<Map<String, dynamic>> _callOnce({
     required String serverUrl,

@@ -299,11 +299,13 @@ void validateBackupDocument(Map<String, dynamic> doc) {
           throw const FormatException();
         }
         if (table == 'scopes') {
-          final scope = SharedScope.fromJson(
-            backupMap(jsonDecode(row['data'] as String)),
-          );
+          final descriptor = backupMap(jsonDecode(row['data'] as String));
+          final scope = SharedScope.fromJson(descriptor);
+          // An older archive may contain a once-valid reader alongside personal
+          // data. Live recovery resolves those stored rights before exposing it.
           if (scope.id != row['id'] ||
-              scope.revoked ||
+              descriptor['revoked'] == true ||
+              scope.deleted ||
               scopeMap.containsKey(scope.id)) {
             throw const FormatException();
           }

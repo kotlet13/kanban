@@ -19,6 +19,7 @@ export '../data/pending_invitation_store.dart' show PendingInvitation;
 import '../data/remote_push_store.dart';
 import '../data/account_deletion_store.dart';
 import '../domain/collaboration_models.dart';
+import '../domain/pending_sync_diagnostic.dart';
 import '../domain/organizer_models.dart';
 import '../domain/local_space_models.dart';
 import '../domain/garden_models.dart';
@@ -296,7 +297,9 @@ class CollaborationController extends AsyncNotifier<CollaborationState> {
     observer = _ResumeObserver((resumed) {
       foreground = resumed;
       if (!resumed) {
-        repository.authorityReuse.invalidate();
+        // Backgrounding is not an access change. Keep verified evidence until
+        // the coordinator learns a change; resume still schedules its probe.
+        // In-flight crypto operations have their own lifecycle boundary.
         timer?.cancel();
         return;
       }
@@ -414,6 +417,11 @@ class CollaborationController extends AsyncNotifier<CollaborationState> {
     }
     return result;
   }
+
+  Future<List<PendingSyncDiagnostic>> pendingSyncDiagnostics(
+    String identity,
+    AccountSession session,
+  ) => _repo.pendingSyncDiagnostics(identity, session);
 
   Future<PrivateSyncPreview> previewPrivateSync() => _repo.previewPrivateSync();
   Future<LocalSpacesPublicationPreview> previewLocalSpacesPublication(

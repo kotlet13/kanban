@@ -23,6 +23,7 @@ import 'package:kanban/organizer/domain/collaboration_models.dart';
 import 'package:sodium/sodium.dart';
 
 import '../collaboration_repository_test.dart' show MemorySessionStore;
+import '../../support/synthetic_content_route_guard.dart';
 
 const _scope = '10000000-0000-4000-8000-000000000001';
 const _account = '20000000-0000-4000-8000-000000000001';
@@ -86,6 +87,8 @@ class _Transport implements CollaborationTransport {
 // head/origin boundary. The real policy mapper, payment snapshot and repository
 // delivery guards are exercised; this is not a signature-verifier test.
 class _Head implements VerifiedScopeHead {
+  @override
+  List<Map<String, dynamic>> get invitationPreauthorizations => const [];
   _Head({required this.accessRevision, required int policyRevision}) {
     body = {
       'scopeId': _scope,
@@ -208,7 +211,10 @@ class _Repository extends CollaborationRepository {
     super.transport,
     super.sessionStore,
     this.payments,
-  ) : super(cryptoRouter: _PolicyRouter(payments.context));
+  ) : super(
+        cryptoRouter: _PolicyRouter(payments.context),
+        contentRouteGuard: const SyntheticContentRouteGuard(),
+      );
   final CryptoBusinessPayments payments;
   set beforeDelivery(Future<void> Function()? callback) =>
       (payments.context as _Runtime).beforeDelivery = callback;
@@ -245,6 +251,11 @@ class _PolicyRouter
       };
     }
     if (operation == 'sync.pull') {
+      final fixture = runtime as _Runtime;
+      if (fixture.interruptAfterCheckpoint) {
+        fixture.interruptAfterCheckpoint = false;
+        throw const CollaborationException('network');
+      }
       return runtime.pull(_scope, 'content', params);
     }
     if (operation == 'finance2.pull') {
@@ -255,11 +266,6 @@ class _PolicyRouter
           : reply;
     }
     if (operation == 'finance4.policy' || operation == 'finance2.policy') {
-      final fixture = runtime as _Runtime;
-      if (fixture.interruptAfterCheckpoint) {
-        fixture.interruptAfterCheckpoint = false;
-        throw const CollaborationException('network');
-      }
       return runtime.financePolicy(_scope);
     }
     if (operation == 'finance3.payments') {
@@ -395,6 +401,26 @@ Future<void> _retain(dynamic f, {int cursor = 99, bool pending = false}) async {
       [f.runtime.partition, _scope, row.domain],
     );
   }
+  // The real payment snapshot requires a retained checkpoint bound to this
+  // authenticated head as well as complete scope state. This fixture supplies
+  // that verified boundary; it does not exercise checkpoint signature parsing.
+  await f.db.execute(
+    'INSERT INTO crypto_domain_checkpoints VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+    [
+      f.runtime.partition,
+      _scope,
+      'finance',
+      f.access.head.headHash,
+      f.access.head.epoch,
+      f.access.head.accessRevision,
+      1,
+      'd' * 64,
+      1,
+      'synthetic-snapshot',
+      '{}',
+      'currentEpoch',
+    ],
+  );
   if (pending) {
     await f.db.execute(
       "INSERT INTO finance_records(partition,scope_id,id,type,local_revision,server_revision,payload,deleted) VALUES(?,?,?,'financeAccount',1,0,?,0)",

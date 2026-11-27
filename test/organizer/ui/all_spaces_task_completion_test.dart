@@ -81,7 +81,7 @@ void main() {
     },
   );
 
-  testWidgets('aggregate reader sees disabled completion and no write', (
+  testWidgets('aggregate hides tasks cached for a retired reader', (
     tester,
   ) async {
     final initial = sharedData();
@@ -102,12 +102,7 @@ void main() {
       ),
     );
     await pumpAll(tester, area: AllSpacesArea.tasks, shared: shared);
-    expect(
-      tester.widget<Checkbox>(taskCheckbox('QA skupno opravilo')).onChanged,
-      isNull,
-    );
-    await tester.tap(taskCheckbox('QA skupno opravilo'));
-    await tester.pumpAndSettle();
+    expect(find.text('QA skupno opravilo'), findsNothing);
     expect(shared.completions, isEmpty);
   });
 

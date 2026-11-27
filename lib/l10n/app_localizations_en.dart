@@ -615,6 +615,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The action failed. Check the connection and try again.';
 
   @override
+  String get sharingRetiredInvitation =>
+      'This invitation was issued for read-only access. Ask for a new invitation to join as a member.';
+
+  @override
   String get sharingInvalidInvite =>
       'The invitation is invalid, expired, or already used.';
 
@@ -2055,6 +2059,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backupPrepare => 'Prepare encrypted backup';
+
+  @override
+  String get backupPrepareFailed =>
+      'The encrypted backup could not be prepared from the data on this device.';
 
   @override
   String get backupPick => 'Choose encrypted backup';
@@ -5809,4 +5817,406 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get syncHeldPreviousReasonCaution =>
       'A reason retained from an earlier held request describes that earlier attempt. It does not by itself confirm the current cause or that the required protection update is still unfinished.';
+
+  @override
+  String get pushNoticeGeneric => 'New notification';
+
+  @override
+  String get pushNoticeOpenDetails => 'Open Jivie to view details.';
+
+  @override
+  String get pushNoticeTaskAssigned => 'Task assigned to you';
+
+  @override
+  String get pushNoticeTaskCreated => 'Task added';
+
+  @override
+  String get pushNoticeTaskUpdated => 'Task updated';
+
+  @override
+  String get pushNoticeTaskCompleted => 'Task completed';
+
+  @override
+  String get pushNoticeTaskDeleted => 'Task deleted';
+
+  @override
+  String get pushNoticeEventAssigned => 'Event assigned to you';
+
+  @override
+  String get pushNoticeEventCreated => 'Event added';
+
+  @override
+  String get pushNoticeEventUpdated => 'Event updated';
+
+  @override
+  String get pushNoticeEventDeleted => 'Event deleted';
+
+  @override
+  String get pushNoticeProjectCreated => 'Project added';
+
+  @override
+  String get pushNoticeProjectUpdated => 'Project updated';
+
+  @override
+  String get pushNoticeProjectDeleted => 'Project deleted';
+
+  @override
+  String get pushNoticeShoppingListCreated => 'Shopping list added';
+
+  @override
+  String get pushNoticeShoppingListUpdated => 'Shopping list updated';
+
+  @override
+  String get pushNoticeShoppingListDeleted => 'Shopping list deleted';
+
+  @override
+  String get pushNoticeShoppingItemCreated => 'Item added to shopping list';
+
+  @override
+  String get pushNoticeShoppingItemUpdated => 'Shopping item updated';
+
+  @override
+  String get pushNoticeShoppingItemChecked => 'Item marked as bought';
+
+  @override
+  String get pushNoticeShoppingItemDeleted => 'Item removed from shopping list';
+
+  @override
+  String get pushNoticeIdeaCreated => 'Idea added';
+
+  @override
+  String get pushNoticeIdeaUpdated => 'Idea updated';
+
+  @override
+  String get pushNoticeIdeaDeleted => 'Idea deleted';
+
+  @override
+  String get pushNoticeFinanceAccountCreated => 'Financial account added';
+
+  @override
+  String get pushNoticeFinanceAccountUpdated => 'Financial account updated';
+
+  @override
+  String get pushNoticeFinanceAccountDeleted => 'Financial account deleted';
+
+  @override
+  String get pushNoticeFinanceEntryCreated => 'Financial entry added';
+
+  @override
+  String get pushNoticeFinanceEntryUpdated => 'Financial entry updated';
+
+  @override
+  String get pushNoticeFinanceEntryDeleted => 'Financial entry deleted';
+
+  @override
+  String get pushNoticePersonalFinanceEntryCreated => 'Financial entry added';
+
+  @override
+  String get pushNoticePersonalFinanceEntryUpdated => 'Financial entry updated';
+
+  @override
+  String get pushNoticePersonalFinanceEntryDeleted => 'Financial entry deleted';
+
+  @override
+  String get pushNoticeFinanceTransferCreated => 'Account transfer added';
+
+  @override
+  String get pushNoticeFinanceTransferUpdated => 'Account transfer updated';
+
+  @override
+  String get pushNoticeFinanceTransferDeleted => 'Account transfer deleted';
+
+  @override
+  String get pushNoticeReminderDue => 'Reminder';
+
+  @override
+  String get pushNoticeInvitationAccepted => 'Invitation accepted';
+
+  @override
+  String get pushNoticeMemberJoined => 'New space member';
+
+  @override
+  String get reminderNoticeTask => 'Task reminder';
+
+  @override
+  String get reminderNoticeTaskDue => 'Task due';
+
+  @override
+  String get reminderNoticeTaskBeforeDue => 'Task due soon';
+
+  @override
+  String get reminderNoticeEvent => 'Event reminder';
+
+  @override
+  String get reminderNoticeEventStart => 'Event starting';
+
+  @override
+  String get reminderNoticeFinance => 'Financial reminder';
+
+  @override
+  String get reminderNoticeSnoozed => 'Snoozed reminder';
+
+  @override
+  String get financeOverviewTitle => 'Overview';
+
+  @override
+  String get financeOverviewList => 'All entries';
+
+  @override
+  String get financeOverviewPlanning => 'Plan & accounts';
+
+  @override
+  String get financeOverviewFilters => 'Filters';
+
+  @override
+  String get financeOverviewAccounts => 'Accounts';
+
+  @override
+  String get financeOverviewIncome => 'Income';
+
+  @override
+  String get financeOverviewExpense => 'Expenses';
+
+  @override
+  String get financeOverviewHelp => 'About this overview';
+
+  @override
+  String get financeOverviewHelpBody =>
+      'The overview covers six months before the selected month, that month, and six months after it. Whole year covers all twelve months of the selected year. Expand a month for its entries or collapse a year for its summary. Year totals cover only the displayed months.\n\nIncome and expenses include posted and dated planned entries. The planned portion is shown separately; monthly rules can contribute estimates that have not been saved as entries. Undated entries are kept separate.\n\nClosing balance includes account opening balances and all known cash movements through the end of the period. It is labelled expected for open and future periods, or when it includes planned movements. Without complete data or suitable opening balances, the period net change is shown instead of an account balance.\n\nTransfers between accounts are neither income nor expenses. Currencies are always shown separately.';
+
+  @override
+  String get financeOverviewPrevious => 'Previous six months';
+
+  @override
+  String get financeOverviewNext => 'Next six months';
+
+  @override
+  String get financeOverviewCurrent => 'Current month';
+
+  @override
+  String get financeOverviewClosing => 'Closing balance';
+
+  @override
+  String get financeOverviewExpectedClosing => 'Expected balance';
+
+  @override
+  String get financeOverviewNetChange => 'Net change';
+
+  @override
+  String get financeOverviewExpectedNetChange => 'Expected net change';
+
+  @override
+  String get financeOverviewPlannedPart => 'Of which planned';
+
+  @override
+  String get financeOverviewIncomplete => 'Incomplete overview';
+
+  @override
+  String get financeOverviewUndated => 'Undated';
+
+  @override
+  String get financeOverviewEmptyMonth => 'No entries this month.';
+
+  @override
+  String get financeOverviewPartialYear => 'Displayed months';
+
+  @override
+  String get financeOverviewEstimate => 'Monthly rule estimate';
+
+  @override
+  String get financeOverviewDetailsHelp => 'Balance, activity and plan';
+
+  @override
+  String get financeOverviewUnknownBalance => 'Balance unavailable';
+
+  @override
+  String get financeOverviewRollingRange => '±6 months';
+
+  @override
+  String get financeOverviewCalendarYear => 'Whole year';
+
+  @override
+  String get financeOverviewPreviousYear => 'Previous year';
+
+  @override
+  String get financeOverviewNextYear => 'Next year';
+
+  @override
+  String get financeOverviewCurrentYear => 'Current year';
+
+  @override
+  String get gardenPlayDefaultName => 'My garden';
+
+  @override
+  String get gardenPlayExplore => 'Explore';
+
+  @override
+  String get gardenPlayDraw => 'Bed';
+
+  @override
+  String get gardenPlayPlant => 'Plant';
+
+  @override
+  String get gardenPlayDrawHint => 'Drag across the garden to draw a bed.';
+
+  @override
+  String get gardenPlayPlantHint =>
+      'Tap a bed for a plant, or drag to plant a row.';
+
+  @override
+  String get gardenPlayExploreHint =>
+      'Tap a bed or plant. Drag the selection to move it.';
+
+  @override
+  String get gardenPlaySaved => 'Saved on this device';
+
+  @override
+  String get gardenPlaySaving => 'Saving…';
+
+  @override
+  String get gardenPlayUntouched => 'Draw your first bed';
+
+  @override
+  String get gardenPlayPending => 'Changes are not saved yet';
+
+  @override
+  String get gardenPlayRetry => 'Try saving again';
+
+  @override
+  String get gardenPlayRedo => 'Redo';
+
+  @override
+  String get gardenPlayDetails => 'Details';
+
+  @override
+  String get gardenPlayDone => 'Done';
+
+  @override
+  String get gardenPlayPlan => 'Planning';
+
+  @override
+  String get gardenPlayPlantedToday => 'Planted today';
+
+  @override
+  String get gardenPlayPlantHere => 'Place in the centre';
+
+  @override
+  String get gardenPlayAddBed => 'Add a bed in the centre';
+
+  @override
+  String get gardenPlayCollection => 'My garden journal';
+
+  @override
+  String get gardenPlayFirstBed => 'First bed';
+
+  @override
+  String get gardenPlayFirstPlant => 'First planting';
+
+  @override
+  String get gardenPlayFirstHarvest => 'First harvest';
+
+  @override
+  String get gardenPlayVariety => 'A varied garden';
+
+  @override
+  String get gardenPlayVarietyHint => 'Three different planted crops';
+
+  @override
+  String get gardenPlayAchievementLocked => 'Still growing';
+
+  @override
+  String get gardenPlayAchievementUnlocked => 'Earned';
+
+  @override
+  String get gardenPlayNextBed => 'Start with a bed. Draw on the empty garden.';
+
+  @override
+  String get gardenPlayNextPlant => 'Your bed is ready for its first plant.';
+
+  @override
+  String get gardenPlayNextHarvest =>
+      'Your garden is growing. Record the harvest when you pick it.';
+
+  @override
+  String get gardenPlayGrowing => 'Your garden has a story to tell.';
+
+  @override
+  String get gardenPlayCollectionEmpty =>
+      'Crops you mark as actually planted appear here.';
+
+  @override
+  String get gardenPlaySavedHelp =>
+      'Each completed action is saved on this device. A shared garden syncs in the background. Undo saves a new change.';
+
+  @override
+  String get gardenPlayUnavailable =>
+      'This garden is no longer accessible in the current space.';
+
+  @override
+  String get gardenPlayConflict =>
+      'The garden changed while you were editing. Your changes are kept; automatic saving has stopped.';
+
+  @override
+  String get gardenPlayReload => 'Open the latest saved version';
+
+  @override
+  String get gardenPlayDiscardBody =>
+      'Unsaved changes will be discarded. Continue?';
+
+  @override
+  String get gardenPlayNewSeason => 'Add a year';
+
+  @override
+  String get gardenPlayCopySeason => 'Copy as a plan';
+
+  @override
+  String get gardenPlayNoPlantSelected =>
+      'Choose a crop and place it in a bed.';
+
+  @override
+  String get gardenPlayAppearance =>
+      'Your garden blossoms as you reach milestones.';
+
+  @override
+  String get gardenPlayPlantCount => 'Plantings';
+
+  @override
+  String get gardenPlayRow => 'Row';
+
+  @override
+  String get gardenPlayPoint => 'Plant';
+
+  @override
+  String get gardenPlayPlanHelp =>
+      'A plan stays planned. “Planted today” records today’s date.';
+
+  @override
+  String get gardenPlayAutosaveDetails =>
+      'Valid entries are saved automatically.';
+
+  @override
+  String get gardenPlayGeometryShared =>
+      'The bed layout is shared across years; plantings belong to individual seasons.';
+
+  @override
+  String get gardenPlayDuplicate => 'Duplicate bed';
+
+  @override
+  String get gardenPlayCopySuffix => 'copy';
+
+  @override
+  String get gardenPlayCustomYear => 'Season year';
+
+  @override
+  String get gardenPlayInvalidField =>
+      'Correct the highlighted entry before continuing.';
+
+  @override
+  String get gardenPlayPlanNotice => 'Planting plan';
+
+  @override
+  String get gardenPlayAdded => 'Planting added';
+
+  @override
+  String get gardenPlayHarvestRecorded => 'Harvest recorded';
 }

@@ -11,6 +11,7 @@ class GardenScenePainter extends CustomPainter {
     required this.dark,
     required this.direction,
     required this.labelStyle,
+    this.decorationLevel = 0,
   });
   final Garden garden;
   final int? year;
@@ -20,6 +21,7 @@ class GardenScenePainter extends CustomPainter {
   final bool dark;
   final TextDirection direction;
   final TextStyle labelStyle;
+  final int decorationLevel;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -57,6 +59,7 @@ class GardenScenePainter extends CustomPainter {
         canvas.drawLine(point, point + const Offset(3, -5), p);
       }
     }
+    if (decorationLevel > 0) _decorations(canvas);
     for (final area in garden.areas.where((a) => !a.archived)) {
       final rect = Rect.fromLTWH(
         plot.left + area.x * plot.width,
@@ -74,6 +77,65 @@ class GardenScenePainter extends CustomPainter {
         ..strokeWidth = 2
         ..color = const Color(0xff487441).withValues(alpha: .5),
     );
+  }
+
+  void _decorations(Canvas canvas) {
+    final radius = math.min(4.5, plot.shortestSide / 60);
+    for (var i = 0; i < (decorationLevel >= 2 ? 12 : 6); i++) {
+      final point = Offset(
+        plot.left + plot.width * (.06 + (i % 6) * .175),
+        i < 6 ? plot.top + radius * 2.5 : plot.bottom - radius * 2.5,
+      );
+      final petal = Paint()
+        ..color = (i.isEven ? const Color(0xfff3ca68) : const Color(0xffd6b1d4))
+            .withValues(alpha: dark ? .7 : .95);
+      for (var j = 0; j < 5; j++) {
+        final angle = j * math.pi * 2 / 5;
+        canvas.drawCircle(
+          point + Offset(math.cos(angle), math.sin(angle)) * radius,
+          radius * .65,
+          petal,
+        );
+      }
+      canvas.drawCircle(
+        point,
+        radius * .55,
+        Paint()..color = const Color(0xffa67c39),
+      );
+    }
+    if (decorationLevel >= 2) {
+      final point = Offset(
+        plot.right - plot.width * .03,
+        plot.top + plot.height * .46,
+      );
+      final wings = Paint()
+        ..color = const Color(0xffedbc70).withValues(alpha: dark ? .7 : 1);
+      for (final side in [-1, 1]) {
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: point + Offset(side * radius, -radius),
+            width: radius * 2.4,
+            height: radius * 3.5,
+          ),
+          wings,
+        );
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: point + Offset(side * radius, radius),
+            width: radius * 1.8,
+            height: radius * 2,
+          ),
+          wings,
+        );
+      }
+      canvas.drawLine(
+        point + Offset(0, -radius * 1.8),
+        point + Offset(0, radius * 1.8),
+        Paint()
+          ..color = const Color(0xff795d37)
+          ..strokeWidth = math.max(1, radius * .35),
+      );
+    }
   }
 
   void _bed(Canvas canvas, Rect rect, GardenArea area) {
@@ -120,6 +182,20 @@ class GardenScenePainter extends CustomPainter {
     final plantings = gardenVisiblePlantings(garden, year, area.id);
     for (var index = 0; index < plantings.length; index++) {
       final planting = plantings[index];
+      if (planting.placement != null) {
+        final points = gardenPlantingScenePoints(garden, area, planting, rect);
+        final radius = math.min(16.0, soil.shortestSide * .22);
+        for (final point in points) {
+          _plant(
+            canvas,
+            point,
+            radius,
+            planting,
+            gardenVisualGrowth(planting, today),
+          );
+        }
+        continue;
+      }
       final strip = Rect.fromLTWH(
         soil.left + index * soil.width / plantings.length,
         soil.top,
@@ -365,5 +441,6 @@ class GardenScenePainter extends CustomPainter {
       gardenDay(today) != gardenDay(old.today) ||
       plot != old.plot ||
       dark != old.dark ||
+      decorationLevel != old.decorationLevel ||
       emptyLabel != old.emptyLabel;
 }

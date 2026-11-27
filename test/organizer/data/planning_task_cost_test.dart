@@ -360,7 +360,7 @@ void main() {
       final operation = (await db.rows('SELECT * FROM finance_outbox')).single;
       expect(operation['request'], body);
       expect(operation['wire_version'], 1);
-      expect((await db.rows('PRAGMA user_version')).single['user_version'], 11);
+      expect((await db.rows('PRAGMA user_version')).single['user_version'], 12);
       await db.close();
     },
   );

@@ -176,6 +176,26 @@ Future<AccessReviewFixture> setup({int count = 2}) async {
 
 void main() {
   test(
+    'old server direct viewer retires cached membership until a fresh member grant',
+    () async {
+      final f = await setup();
+      f.server.members[f.parent]!['alice'] = 'viewer';
+      final denied = await f.repo.checkAllAccess();
+      expect(denied.revoked, 1);
+      expect(denied.unresolved, 0);
+      expect(f.repo.state.data.containsKey(f.parent), isFalse);
+      expect(f.repo.state.data.containsKey(f.child), isTrue);
+      f.server.members[f.parent]!['alice'] = 'member';
+      final readmitted = await f.repo.checkAllAccess();
+      expect(readmitted.restored, 1);
+      expect(
+        f.repo.state.scopes.singleWhere((s) => s.id == f.parent).canEdit,
+        isTrue,
+      );
+    },
+  );
+
+  test(
     'cold start repairs cached revocation despite unchanged cursor, next polls stay lightweight',
     () async {
       final f = await setup();

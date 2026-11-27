@@ -202,6 +202,36 @@ Future<Map<String, dynamic>> exportCryptoDocumentDrafts(
 
 void validateCryptoDocumentDrafts(Object? value, String? partition) =>
     _validateCryptoDrafts(value, partition, {'bytes': 0, 'rows': 0});
+
+bool _validDraftId(String table, Object? id) {
+  if (isCryptoCanonicalUuid(id)) return true;
+  if (id is! String || id.length > 'invitation3leaf::'.length + 2 * 64) {
+    return false;
+  }
+  // Local journals namespace some actions. These keys stay inside the private
+  // backup and are never request IDs or authorization to send a command.
+  return switch ((table, id.split(':'))) {
+    ('crypto_invitation_drafts', ['accept' || 'decline', final action]) ||
+    (
+      'crypto_export_drafts',
+      [
+        'scopeDeletion' || 'inlineDeletion' || 'legacyInvitationCertificate',
+        final action,
+      ],
+    ) => isCryptoCanonicalUuid(action),
+    (
+      'crypto_export_drafts',
+      ['legacyInvitation', final capture, final binding],
+    ) =>
+      isCryptoCanonicalUuid(capture) && isCryptoCanonicalUuid(binding),
+    ('crypto_export_drafts', ['invitation3leaf', final root, final leaf]) =>
+      _draftDigest.hasMatch(root) && _draftDigest.hasMatch(leaf),
+    _ => false,
+  };
+}
+
+final _draftDigest = RegExp(r'^[a-f0-9]{64}$');
+
 void _validateCryptoDrafts(
   Object? value,
   String? partition,
@@ -242,7 +272,7 @@ void _validateCryptoDrafts(
     if (rows is! List || rows.length > 100000) {
       throw const FormatException('crypto_private_drafts_rows');
     }
-    final keys = <String>{};
+    final keys = <(Object?, Object?, Object?)>{};
     for (final row in rows) {
       if (partition == null ||
           row is! Map ||
@@ -292,18 +322,18 @@ void _validateCryptoDrafts(
         throw const FormatException('crypto_private_drafts_size');
       }
       final id = row['id'] ?? row['request_id'] ?? row['action_id'];
-      if ((!isCryptoCanonicalUuid(id) &&
-              !(entry.key == 'crypto_invitation_drafts' &&
-                  id is String &&
-                  id.startsWith('accept:') &&
-                  isCryptoCanonicalUuid(id.substring(7)))) ||
+      if (!_validDraftId(entry.key, id) ||
           row.containsKey('scope_id') &&
               !isCryptoCanonicalUuid(row['scope_id']) ||
           row.containsKey('record_id') &&
               !isCryptoCanonicalUuid(row['record_id'])) {
         throw const FormatException('crypto_private_drafts_id');
       }
-      final identity = '$id:${row['offset'] ?? ''}';
+      final identity = (
+        entry.key == 'crypto_export_drafts' ? row['scope_id'] : null,
+        id,
+        row['offset'],
+      );
       if (!keys.add(identity)) {
         throw const FormatException('crypto_private_drafts_duplicate');
       }

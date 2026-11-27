@@ -10,10 +10,8 @@ import 'package:kanban/organizer/data/collaboration_database.dart';
 import 'package:kanban/organizer/data/garden_repository.dart';
 import 'package:kanban/organizer/data/garden_storage.dart';
 import 'package:kanban/organizer/domain/garden_models.dart';
-import 'package:kanban/organizer/presentation/garden/garden_bed_detail.dart';
-import 'package:kanban/organizer/presentation/garden/garden_canvas.dart';
-import 'package:kanban/organizer/presentation/garden/garden_editor.dart';
 import 'package:kanban/organizer/presentation/garden/garden_page.dart';
+import 'package:kanban/organizer/presentation/garden/garden_playground.dart';
 import 'package:kanban/organizer/state/garden_provider.dart';
 
 const areaA = GardenArea(
@@ -94,115 +92,50 @@ Future<void> host(WidgetTester tester, GardenRepository repo) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> tap(WidgetTester tester, Finder finder) async {
+Future<void> tap(
+  WidgetTester tester,
+  GardenRepository repo,
+  Finder finder,
+) async {
   await tester.ensureVisible(finder);
-  await tester.tap(finder);
-  await tester.pumpAndSettle();
-  if (find.byKey(const ValueKey('garden-edit-layout')).evaluate().isNotEmpty) {
-    await tester.tap(find.byKey(const ValueKey('garden-edit-layout')));
-    await tester.pumpAndSettle();
-  }
-}
-
-Future<void> save(WidgetTester tester, GardenRepository repo) async {
-  final width = find.byKey(const ValueKey('garden-width-meters'));
-  if (width.evaluate().isNotEmpty &&
-      tester.widget<TextFormField>(width).controller!.text.isEmpty) {
-    await tester.enterText(width, '10');
-    await tester.enterText(
-      find.byKey(const ValueKey('garden-height-meters')),
-      '8',
-    );
-  }
   await tester.runAsync(() async {
-    await tester.tap(find.byKey(const ValueKey('garden-save')));
+    await tester.tap(finder);
     await repo.reload();
   });
   await tester.pumpAndSettle();
 }
 
+Finder field(String key) => find.descendant(
+  of: find.byKey(ValueKey(key)),
+  matching: find.byType(TextFormField),
+);
+
 Garden draft(WidgetTester tester) =>
-    tester.widget<GardenBedDetail>(find.byType(GardenBedDetail)).garden;
-Future<void> addArea(WidgetTester tester, String label) async {
-  await tap(tester, find.byKey(const ValueKey('garden-add-area')));
-  await tester.enterText(
-    find.byKey(const ValueKey('garden-area-label')),
-    label,
-  );
-  await tap(tester, find.byKey(const ValueKey('garden-area-save')));
-}
+    tester.widget<GardenPlayground>(find.byType(GardenPlayground)).garden;
 
-Future<void> addSeason(WidgetTester tester, int year, {int? copyFrom}) async {
-  await tap(tester, find.byKey(const ValueKey('garden-new-season')));
-  await tester.enterText(
-    find.byKey(const ValueKey('garden-season-year')),
-    '$year',
-  );
-  if (copyFrom != null) {
-    await tap(tester, find.byKey(const ValueKey('garden-season-copy')));
-    await tap(tester, find.text('$copyFrom').last);
-  }
-  await tap(tester, find.byKey(const ValueKey('garden-season-save')));
-}
-
-Future<void> selectYear(WidgetTester tester, int year) async {
-  final picker = find.byWidgetPredicate(
-    (w) => w is DropdownButtonFormField<int>,
-  );
-  await tap(tester, picker);
-  await tap(tester, find.text('$year').last);
-}
-
-Future<void> selectArea(WidgetTester tester, String areaId) =>
-    tap(tester, find.byKey(ValueKey('garden-area-$areaId')));
-Future<void> date(WidgetTester tester, int field) async {
-  await tap(tester, find.byKey(ValueKey('garden-planting-date-$field')));
-  await tap(tester, find.text('15').last);
-  final label = MaterialLocalizations.of(
-    tester.element(find.byType(DatePickerDialog)),
-  ).okButtonLabel;
-  await tap(tester, find.text(label));
-}
-
-Future<void> addPlanting(
+Future<void> selectYear(
   WidgetTester tester,
-  String areaId,
-  String crop, {
-  bool actual = false,
-  bool dates = false,
-}) async {
-  await tap(tester, find.byKey(ValueKey('garden-add-planting-$areaId')));
-  await tester.enterText(find.byKey(const ValueKey('garden-crop')), crop);
-  await tester.enterText(
-    find.byKey(const ValueKey('garden-variety')),
-    'Moja sorta',
-  );
-  await tester.enterText(
-    find.byKey(const ValueKey('garden-family')),
-    'Solanaceae',
-  );
-  await tester.enterText(
-    find.byKey(const ValueKey('garden-planting-notes')),
-    'Opomba zasaditve',
-  );
-  if (actual) {
-    await tap(tester, find.byKey(const ValueKey('garden-planting-status')));
-    await tap(tester, find.text('Dejanska zasaditev').last);
-  }
-  if (dates) {
-    for (var i = 0; i < 3; i++) {
-      await date(tester, i);
-    }
-  }
-  await tap(tester, find.byKey(const ValueKey('garden-planting-save')));
+  GardenRepository repo,
+  int year,
+) async {
+  await tap(tester, repo, find.byKey(const ValueKey('garden-scene-season')));
+  await tap(tester, repo, find.text('Sezona $year').last);
 }
 
-Future<void> openSaved(WidgetTester tester, GardenRepository repo) async {
-  await tap(
-    tester,
-    find.byKey(ValueKey('garden-${repo.snapshot.gardens.single.id}')),
-  );
+Future<void> selectArea(
+  WidgetTester tester,
+  GardenRepository repo,
+  String label,
+) async {
+  await tap(tester, repo, find.byKey(const ValueKey('garden-scene-beds')));
+  await tap(tester, repo, find.widgetWithText(ListTile, label));
 }
+
+Future<void> openSaved(WidgetTester tester, GardenRepository repo) async => tap(
+  tester,
+  repo,
+  find.byKey(ValueKey('garden-${repo.snapshot.gardens.single.id}')),
+);
 
 Future<void> seed(
   WidgetTester tester,
@@ -235,200 +168,118 @@ Future<void> seed(
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  // Direct drawing, point/row planting, undo and new-garden reopen are exercised
+  // by garden_play_editor_20261113_test.dart with the real SQLite repository.
+  // These retained integration cases cover season-specific data and legacy geometry.
   testWidgets(
-    'new garden, actual crop and explicit season copy survive Save and actual SQLite reopen',
-    (tester) async {
-      final f = await fixture(tester);
-      await host(tester, f.repo);
-      await tap(tester, find.text('Nov vrt'));
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-name')),
-        'Moj novi vrt',
-      );
-      await addArea(tester, 'Moja greda');
-      final areaId = draft(tester).areas.single.id;
-      await addSeason(tester, 2026);
-      await addPlanting(
-        tester,
-        areaId,
-        'Paradižnik',
-        actual: true,
-        dates: true,
-      );
-      await addPlanting(tester, areaId, 'Paprika', actual: true);
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-season-notes-2026')),
-        'Sezonski zapis 2026',
-      );
-      await addSeason(tester, 2027, copyFrom: 2026);
-      await tester.enterText(
-        find.byKey(const ValueKey('garden-season-notes-2027')),
-        'Načrt 2027',
-      );
-      await tester.pumpAndSettle();
-      final expected = draft(tester);
-      final originals = expected.seasonForYear(2026)!.plantings;
-      final copies = expected.seasonForYear(2027)!.plantings;
-      expect(originals.length, 2);
-      expect(copies.length, 2);
-      expect(
-        copies
-            .map((p) => p.id)
-            .toSet()
-            .intersection(originals.map((p) => p.id).toSet()),
-        isEmpty,
-      );
-      expect(
-        copies.every(
-          (p) =>
-              p.status == GardenPlantingStatus.planned &&
-              p.sowAt == null &&
-              p.plantAt == null &&
-              p.harvestAt == null,
-        ),
-        isTrue,
-      );
-      expect(f.repo.snapshot.gardens, isEmpty);
-      await selectYear(tester, 2026);
-      expect(find.text('Sezonski zapis 2026'), findsOneWidget);
-      await save(tester, f.repo);
-      expect(find.byType(GardenEditor), findsNothing);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.runAsync(() async {
-        await f.close();
-        await f.open();
-      });
-      final saved = f.repo.snapshot.gardens.single;
-      expect(
-        saved.areas.map((a) => a.toJson()).toList(),
-        expected.areas.map((a) => a.toJson()).toList(),
-      );
-      expect(
-        saved.seasons.map((s) => s.toJson()).toList(),
-        expected.seasons.map((s) => s.toJson()).toList(),
-      );
-      expect(saved.seasonForYear(2026)!.plantings.first.sowAt, isNotNull);
-      expect(saved.seasonForYear(2026)!.plantings.first.variety, 'Moja sorta');
-      expect(
-        await tester.runAsync(() => f.db.rows('SELECT * FROM outbox')),
-        isEmpty,
-      );
-      await host(tester, f.repo);
-      await openSaved(tester, f.repo);
-      expect(find.text('Načrt 2027'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'draft season notes survive year and bed changes, remain uncommitted, and save both years',
+    'season notes autosave to their original year across bed and year switches and SQLite reopen',
     (tester) async {
       final f = await fixture(tester);
       await seed(tester, f.repo);
-      final original = f.repo.snapshot.toJson();
+      final before = f.repo.snapshot.toJson();
       await host(tester, f.repo);
       await openSaved(tester, f.repo);
+      await selectArea(tester, f.repo, areaA.label);
+      expect(f.repo.snapshot.toJson(), before);
       await tester.enterText(
         find.byKey(const ValueKey('garden-season-notes-2027')),
         'Urejeno 2027',
       );
-      await selectArea(tester, areaB.id);
+      await selectArea(tester, f.repo, areaB.label);
       expect(find.text('Urejeno 2027'), findsOneWidget);
-      await selectYear(tester, 2026);
+      expect(
+        f.repo.snapshot.gardens.single.seasonForYear(2027)!.notes,
+        'Urejeno 2027',
+      );
+      await selectYear(tester, f.repo, 2026);
+      await selectArea(tester, f.repo, areaA.label);
       expect(find.text('Prvotno 2026'), findsOneWidget);
       await tester.enterText(
         find.byKey(const ValueKey('garden-season-notes-2026')),
         'Urejeno 2026',
       );
-      await selectYear(tester, 2027);
+      await selectYear(tester, f.repo, 2027);
+      await selectArea(tester, f.repo, areaB.label);
       expect(find.text('Urejeno 2027'), findsOneWidget);
-      await tap(tester, find.byIcon(Icons.arrow_back));
-      expect(find.text('Neshranjene spremembe'), findsOneWidget);
-      await tap(tester, find.text('Nadaljuj urejanje'));
-      expect(f.repo.snapshot.toJson(), original);
-      await save(tester, f.repo);
-      final saved = f.repo.snapshot.gardens.single;
-      expect(saved.seasonForYear(2026)!.notes, 'Urejeno 2026');
-      expect(saved.seasonForYear(2027)!.notes, 'Urejeno 2027');
+      final expected = f.repo.snapshot.gardens.single.toJson();
+      expect(
+        f.repo.snapshot.gardens.single.seasonForYear(2026)!.notes,
+        'Urejeno 2026',
+      );
+      expect(
+        f.repo.snapshot.gardens.single
+            .seasonForYear(2026)!
+            .plantings
+            .single
+            .crop,
+        'Paradižnik',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() async {
+        await f.close();
+        await f.open();
+      });
+      expect(f.repo.snapshot.gardens.single.toJson(), expected);
+      expect(
+        await tester.runAsync(() => f.db.rows('SELECT * FROM outbox')),
+        isEmpty,
+      );
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'archived bed remains in saved history and is excluded from explicit copy into a new season',
+    'archived bed retains actual history and is excluded from explicit season copy',
     (tester) async {
       final f = await fixture(tester);
       await seed(tester, f.repo);
       await host(tester, f.repo);
       await openSaved(tester, f.repo);
-      await tap(tester, find.text('Upokoji gredo'));
-      expect(draft(tester).areas.first.archived, isTrue);
-      expect(
-        tester
-            .widget<GardenCanvas>(find.byType(GardenCanvas))
-            .areas
-            .any((a) => a.id == areaA.id),
-        isFalse,
+      await selectArea(tester, f.repo, areaA.label);
+      await tap(tester, f.repo, find.text('Upokoji gredo'));
+      expect(f.repo.snapshot.gardens.single.areas.first.archived, isTrue);
+      await tap(tester, f.repo, find.byIcon(Icons.history));
+      await tester.enterText(
+        find.byKey(const ValueKey('garden-season-year')),
+        '2028',
       );
-      await addSeason(tester, 2028, copyFrom: 2026);
+      await tap(
+        tester,
+        f.repo,
+        find.byKey(const ValueKey('garden-add-custom-year')),
+      );
+      await tap(tester, f.repo, find.byIcon(Icons.history));
+      final source = find.widgetWithText(ListTile, '2026');
+      await tap(
+        tester,
+        f.repo,
+        find.descendant(of: source, matching: find.byIcon(Icons.copy_outlined)),
+      );
       expect(draft(tester).seasonForYear(2028)!.plantings, isEmpty);
       expect(
-        draft(tester).seasonForYear(2026)!.plantings.single.crop,
+        f.repo.snapshot.gardens.single
+            .seasonForYear(2026)!
+            .plantings
+            .single
+            .crop,
         'Paradižnik',
       );
-      await save(tester, f.repo);
-      final saved = f.repo.snapshot.gardens.single;
-      expect(saved.areas.first.archived, isTrue);
-      expect(saved.areas.first.id, areaA.id);
-      expect(saved.seasonForYear(2026)!.plantings.single.crop, 'Paradižnik');
-      await openSaved(tester, f.repo);
-      await selectArea(tester, areaA.id);
+      await selectArea(tester, f.repo, areaA.label);
       expect(
         find.byKey(ValueKey('garden-history-${areaA.id}-2026')),
         findsOneWidget,
       );
-      await tap(tester, find.text('Obnovi gredo'));
-      await save(tester, f.repo);
-      expect(f.repo.snapshot.gardens.single.areas.first.archived, isFalse);
+      await tap(tester, f.repo, find.text('Obnovi gredo'));
+      final saved = f.repo.snapshot.gardens.single;
+      expect(saved.areas.first.archived, isFalse);
+      expect(saved.areas.first.id, areaA.id);
+      expect(saved.seasonForYear(2026)!.plantings.single.crop, 'Paradižnik');
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'geometry undo after planting in a newly added bed keeps referentially valid recoverable draft',
-    (tester) async {
-      final f = await fixture(tester);
-      await seed(tester, f.repo, areas: [areaA]);
-      await host(tester, f.repo);
-      await openSaved(tester, f.repo);
-      await addArea(tester, 'Nova greda B');
-      final areaId = draft(tester).areas.last.id;
-      await addPlanting(tester, areaId, 'Grah');
-      final seasonalContent = draft(
-        tester,
-      ).seasons.map((s) => s.toJson()).toList();
-      await tap(tester, find.byTooltip('Razveljavi spremembo razporeditve'));
-      expect(draft(tester).validate, returnsNormally);
-      expect(
-        draft(tester).seasons.map((s) => s.toJson()).toList(),
-        seasonalContent,
-      );
-      await save(tester, f.repo);
-      expect(find.byType(GardenEditor), findsNothing);
-      expect(
-        f.repo.snapshot.gardens.single
-            .seasonForYear(2027)!
-            .plantings
-            .single
-            .crop,
-        'Grah',
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'renaming a legacy sub-one-percent area preserves its original ID and exact geometry',
+    'inline rename preserves a legacy sub-one-percent area ID and exact geometry',
     (tester) async {
       final f = await fixture(tester);
       final tiny = areaA.copyWith(
@@ -442,18 +293,12 @@ void main() {
       );
       await host(tester, f.repo);
       await openSaved(tester, f.repo);
-      final tile = find.byKey(ValueKey('garden-area-${tiny.id}'));
-      await tap(
-        tester,
-        find.descendant(of: tile, matching: find.byType(IconButton)),
-      );
+      await selectArea(tester, f.repo, tiny.label);
       await tester.enterText(
-        find.byKey(const ValueKey('garden-area-label')),
+        field('garden-area-label-${tiny.id}'),
         'Preimenovana stara greda',
       );
-      await tap(tester, find.byKey(const ValueKey('garden-area-save')));
-      expect(find.byType(AlertDialog), findsNothing);
-      await save(tester, f.repo);
+      await tap(tester, f.repo, find.text('Končano'));
       final saved = f.repo.snapshot.gardens.single.areas.single;
       expect(
         (saved.id, saved.x, saved.y, saved.width, saved.height),

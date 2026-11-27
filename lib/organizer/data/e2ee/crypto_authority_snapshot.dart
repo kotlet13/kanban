@@ -18,6 +18,7 @@ class CryptoAuthoritySnapshot {
     required this.deviceId,
     required this.isValid,
     required this.onMutation,
+    this.singleScopeId,
     this.accountAfterGeneration,
     this.directoryAfterGenerations,
   });
@@ -26,6 +27,9 @@ class CryptoAuthoritySnapshot {
   final String serverId, accountId, deviceId;
   final Future<bool> Function() isValid;
   final void Function() onMutation;
+
+  /// A scope already selected by a content request, used only for prefetch.
+  final String? singleScopeId;
   final Future<int> Function()? accountAfterGeneration;
   final Future<Map<String, int>> Function()? directoryAfterGenerations;
   bool _active = true, _unsupported = false, _capabilityChecked = false;
@@ -257,6 +261,16 @@ class CryptoAuthoritySnapshot {
       _entries.clear();
       return read(operation, params);
     }
+    final scope = params['scopeId'];
+    if (singleScopeId != null &&
+        (operation == 'crypto2.scopes.catalog' ||
+            scope != null && scope != singleScopeId)) {
+      // A verifier may need a parent or an explicit catalog lookup. Preserve
+      // its exact authenticated route without expanding speculative prefetch.
+      return _exactFallbackReads.contains(operation)
+          ? _readExact(operation, params)
+          : read(operation, params);
+    }
     final key = _key(operation, params);
     final previous = _loading;
     if (previous != null) {
@@ -267,8 +281,7 @@ class CryptoAuthoritySnapshot {
       }
     }
     if (!_entries.containsKey(key)) {
-      final scope = params['scopeId'];
-      final selector = scope is String ? scope : '';
+      final selected = singleScopeId ?? (scope is String ? scope : null);
       // Exact historical/paginated reads absent from the first bundle fall
       // back to their original endpoint; they do not create retry loops.
       if (!params.containsKey('headHash') &&
@@ -277,10 +290,10 @@ class CryptoAuthoritySnapshot {
           (params['afterRevision'] ?? 0) == 0 &&
           !params.containsKey('afterId') &&
           !params.containsKey('afterAccountId') &&
-          _attempted.add(selector)) {
+          _attempted.add(selected ?? '')) {
         final task = _load({
-          if (scope is String) 'scopeId': scope,
-          'includeChildren': true,
+          if (selected != null) 'scopeId': selected,
+          'includeChildren': singleScopeId == null,
         });
         _loading = task;
         try {
