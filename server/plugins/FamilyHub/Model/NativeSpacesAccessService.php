@@ -42,7 +42,7 @@ class NativeSpacesAccessService extends NativeDatabase
                 throw new NativeError('validation_error');
             }
             $member = $this->one('SELECT m.role FROM familyhub_members m JOIN familyhub_accounts a ON a.account_id=m.account_id AND a.user_id=m.user_id JOIN users u ON u.id=a.user_id WHERE m.scope_id=? AND m.account_id=? AND m.active=1 AND u.is_active=1', [$id, $account]);
-            if (!$member) {
+            if (!$member || $params['enabled'] && $member['role']==='viewer') {
                 throw new NativeError('assignee_not_member');
             }
             if ($member['role'] === 'owner' && !$params['enabled']) {
@@ -98,7 +98,7 @@ class NativeSpacesAccessService extends NativeDatabase
     {
         $scope = $this->one('SELECT * FROM familyhub_scopes WHERE id=?', [$scopeId]);
         $access = new NativeOrganizationAccess($this->container);
-        $rows = $this->many('SELECT m.user_id,m.role,u.username,u.name,m.account_id FROM familyhub_members m JOIN users u ON u.id=m.user_id JOIN familyhub_accounts a ON a.user_id=m.user_id AND a.account_id=m.account_id WHERE m.scope_id=? AND m.active=1 AND u.is_active=1 ORDER BY m.user_id', [$scopeId]);
+        $rows = $this->many('SELECT m.user_id,m.role,u.username,u.name,m.account_id FROM familyhub_members m JOIN users u ON u.id=m.user_id JOIN familyhub_accounts a ON a.user_id=m.user_id AND a.account_id=m.account_id WHERE m.scope_id=? AND m.active=1 AND m.role<>\'viewer\' AND u.is_active=1 ORDER BY m.user_id', [$scopeId]);
         return array_map(fn($r) => ['userId' => (int)$r['user_id'], 'accountId' => $r['account_id'], 'username' => $r['username'], 'displayName' => $r['name']?:$r['username'], 'role' => $r['role'], 'active' => true, 'organizationLeader' => $access->leader($scope, $r['account_id'])], $rows);
     }
 

@@ -31,7 +31,7 @@ function leaveRequest2($sid,$source) {
 }
 $sid=$project['id'];$source=$newHeads[$sid];
 [$request,$requestProof]=leaveRequest2($sid,$source);
-ck(call('crypto2.access.leaveRequest',$requestProof,$external)===$request,'actual viewer leave request has immutable lost-ACK receipt');
+ck(call('crypto2.access.leaveRequest',$requestProof,$external)===$request,'actual member leave request has immutable lost-ACK receipt');
 $intent=leavePrepare2($sid,$source,$request['requestHash']);
 $prepared=leaveApprove2($sid,$source,$intent,[$childHead,$source]);
 $before=q('SELECT * FROM familyhub_members WHERE scope_id=? ORDER BY account_id',[$sid]);
@@ -55,7 +55,7 @@ $nextIntent=leavePrepare2($sid,$cleanup,$renewed['requestHash']);
 $nextHead=leaveApprove2($sid,$cleanup,$nextIntent,[$childHead,$source,$cleanup]);
 $activation=content2('crypto2.access.activate',['intentHash'=>$nextIntent['intentHash'],'affectedCount'=>1,'affectedHash'=>$nextIntent['affectedHash']],$bob,$bobKey);
 $applied=call('crypto2.access.activate',$activation,$bob);
-ck($applied['state']==='applied'&&call('crypto2.access.activate',$activation,$bob)===$applied,'remaining real manager atomically removes viewer with exact final lost-ACK replay');
+ck($applied['state']==='applied'&&call('crypto2.access.activate',$activation,$bob)===$applied,'remaining real manager atomically removes member with exact final lost-ACK replay');
 $status=call('crypto2.access.leaveStatus',['requestHash'=>$renewed['requestHash']],$external);
 ck($status['state']==='applied'&&$status['headHash']===$nextHead['headHash']&&$status['intentHash']===$nextIntent['intentHash'],'own minimal leave outcome remains reachable after actual READ loss');
 ck(call('crypto2.access.leaveRequest',$renewedProof,$external)===$renewed,'original signed request ACK stays byte exact after removal without requiring scope READ');

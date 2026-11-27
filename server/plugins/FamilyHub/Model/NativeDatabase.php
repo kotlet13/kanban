@@ -17,6 +17,20 @@ abstract class NativeDatabase extends Base
      * nested model objects cannot manufacture a transaction by setting a bool. */
     private static $nativeTransactions;
     private static $snapshotTransactions;
+    // Deterministic single-row metadata reads repeated by the signed routes
+    // composed inside authority.snapshot. Keep proofs, sessions, expiry checks
+    // and locking reads on their original paths.
+    private const SNAPSHOT_METADATA = [
+        'SELECT scope_id FROM familyhub_moderation_blocks WHERE scope_id=? AND account_id=?' => true,
+        'SELECT sequence FROM familyhub_crypto_domain_cursors WHERE scope_id=? AND domain=?' => true,
+        'SELECT organization_id,parent_scope_id FROM familyhub_scopes WHERE id=?' => true,
+        'SELECT * FROM familyhub_scopes WHERE id = ?' => true,
+        'SELECT * FROM familyhub_scopes WHERE id=?' => true,
+        'SELECT * FROM familyhub_members WHERE scope_id = ? AND user_id = ?' => true,
+        'SELECT account_id FROM familyhub_accounts WHERE user_id = ?' => true,
+        'SELECT * FROM familyhub_crypto_scope_state WHERE scope_id=?' => true,
+    ];
+    private const MAX_SNAPSHOT_METADATA_ROWS = 256;
 
     public function __construct($container, $bearer = '', $ip = 'unknown')
     {
@@ -36,10 +50,20 @@ abstract class NativeDatabase extends Base
 
     protected function one($sql, array $params = [])
     {
+        $rows = null;
+        if (isset(self::$snapshotTransactions[$this->pdo], self::SNAPSHOT_METADATA[$sql])) {
+            $rows = self::$snapshotTransactions[$this->pdo];
+            $key = $sql."\0".serialize($params);
+            // offsetExists includes a cached null, e.g. an absent block row.
+            if ($rows->offsetExists($key)) { return $rows[$key]; }
+        }
         $statement = $this->query($sql, $params);
-        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        $row = $statement->fetch(PDO::FETCH_ASSOC) ?: null;
         $statement->closeCursor();
-        return $row ?: null;
+        if ($rows !== null && count($rows) < self::MAX_SNAPSHOT_METADATA_ROWS) {
+            $rows[$key] = $row;
+        }
+        return $row;
     }
 
     protected function many($sql, array $params = [])
@@ -111,7 +135,7 @@ abstract class NativeDatabase extends Base
             // reserved for the bounded authority reader, which cannot write.
             if ($snapshot) {
                 if(self::$snapshotTransactions===null){self::$snapshotTransactions=new \WeakMap();}
-                self::$snapshotTransactions[$this->pdo]=true;
+                self::$snapshotTransactions[$this->pdo]=new \ArrayObject();
             }
             $result = $callback();
             if ($this->sqlite) { $this->pdo->exec('COMMIT'); }

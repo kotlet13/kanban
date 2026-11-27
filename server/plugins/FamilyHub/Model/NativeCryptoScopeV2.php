@@ -519,10 +519,21 @@ class NativeCryptoScopeV2 extends NativeDatabase
         }
         $preauthorizations=new NativeCryptoInvitationPreauthorizationV5($this->container);
         $conditions=$preauthorizations->validatePreauthorizations($scope,$body);
-        $directReservations=[];foreach($preauthorizations->reservations($scope['id'])as $reservation)if($reservation['scope_id']===$scope['id'])$directReservations[$reservation['account_id']]=$reservation;
         $actual = [];
-        foreach ($this->effectiveMembers($scope['id']) as $member) {
+        foreach ($this->effectiveMembers($scope['id'], $current !== null) as $member) {
             $actual[$member['accountId']] = $member;
+        }
+        $directReservations=[];
+        foreach ($preauthorizations->reservations($scope['id']) as $reservation) {
+            $account=$reservation['account_id'];
+            if ($reservation['scope_id']===$scope['id']) $directReservations[$account]=$reservation;
+            // A retired SQL reader must not hide a fresh parent reservation already
+            // present in the eligible child roster. Consent still gates live access.
+            if (($actual[$account]['role']??null)==='viewer' && $reservation['projectedMember']['role']==='member'
+                && !(new NativeOrganizationAccess($this->container))->visibleScope($scope['id'],$account)) {
+                $actual[$account]['role']='member';
+                $actual[$account]['invitationPreauthorization']=true;
+            }
         }
         $desired = [];
         $intents = [];
@@ -533,14 +544,23 @@ class NativeCryptoScopeV2 extends NativeDatabase
         $newOwner = null;
         foreach ($body['members'] as $member) {
             $account=$member['accountId'];
-            $direct=$this->one('SELECT active FROM familyhub_members WHERE scope_id=? AND account_id=?',[$scope['id'],$account]);
-            $hasDirect=$direct && (int)$direct['active']===1;
+            $direct=$this->one('SELECT active,role FROM familyhub_members WHERE scope_id=? AND account_id=?',[$scope['id'],$account]);
+            $hasDirect=$direct && (int)$direct['active']===1 && $direct['role']!=='viewer';
             $reserved=$directReservations[$account]??false;
             if($reserved)$hasDirect=true;
             $intent=$intents[$account]??null;
             $replacement=$intent&&isset($intent['preauthorizationProofHash'])&&$reserved&&$reserved['invitation_id']!==$intent['invitationId'];
             $newDirect=$intent && !$hasDirect;
             $requiresIntent=!isset($actual[$account]) || !$hasDirect && isset($actual[$account]) && $actual[$account]['role']!==$member['role'];
+            if ($member['role']==='viewer' || ($actual[$account]['role']??null)==='viewer') {
+                $live=(new NativeOrganizationAccess($this->container))->visibleScope($scope['id'],$account);
+                if ($member['role']==='viewer' && (($live['access_source']??null)!=='leadership' || $live['role']!=='viewer' || $intent)) {
+                    throw new NativeError('validation_error');
+                }
+                if (($actual[$account]['role']??null)==='viewer') {
+                    $requiresIntent=($live['role']??null)!==$member['role'];
+                }
+            }
             if ($replacement || $newDirect || $requiresIntent) {
                 if (!$intent) { throw new NativeError('crypto_invitation_acceptance_required',409); }
                 $additions[$account]=isset($intent['preauthorizationProofHash'])?$preauthorizations->intent($scope['id'],$intent,$member):(new NativeCryptoInvitationV2($this->container,$this->bearer,$this->ip))->intent($scope['id'],$intent,$member);
@@ -555,11 +575,18 @@ class NativeCryptoScopeV2 extends NativeDatabase
             throw new NativeError('crypto_invitation_intent_unexpected', 409);
         }
         $changed = count($actual) !== count($desired) || (bool)array_filter($additions,fn($addition)=>empty($addition['preauthorizationReplacement'])&&empty($addition['preauthorizationInherited']));
+        $retired=[];
         foreach ($actual as $account => $member) {
             if (!isset($desired[$account]) || $desired[$account]['role'] !== $member['role']) {
                 $changed = true;
             }
+            if ($member['role']==='viewer' && !isset($desired[$account])) $retired[$account]=true;
         }
+        // A parent cleanup can retire inherited SQL access before the child rotates its keys.
+        foreach ($current ? $this->body($current)['members'] : [] as $member) {
+            if ($member['role']==='viewer' && !isset($desired[$member['accountId']])) $retired[$member['accountId']]=true;
+        }
+        $changed=$changed || (bool)$retired;
         if ($changed && (!$current || $scope['kind'] === 'personal')) {
             throw new NativeError('crypto_membership_changed', 409);
         }
@@ -577,7 +604,7 @@ class NativeCryptoScopeV2 extends NativeDatabase
         if ($body['accessRevision'] !== $expected) {
             throw new NativeError('crypto_access_changed', 409);
         }
-        return ['changed' => $changed, 'transfer' => $transfer, 'actual' => $actual, 'desired' => $desired, 'newOwner' => $newOwner, 'additions' => $additions,'invitationPreauthorizations'=>$conditions];
+        return ['changed' => $changed, 'transfer' => $transfer, 'actual' => $actual, 'desired' => $desired, 'newOwner' => $newOwner, 'additions' => $additions,'invitationPreauthorizations'=>$conditions,'retiredReaders'=>array_keys($retired)];
     }
 
     private function applyMembershipPlan($scope, $plan)
@@ -595,14 +622,14 @@ class NativeCryptoScopeV2 extends NativeDatabase
         foreach ($plan['actual'] as $account => $member) {
             $desired = $plan['desired'][$account] ?? null;
             $direct = $this->one('SELECT active,role FROM familyhub_members WHERE scope_id=? AND account_id=?', [$scope['id'], $account]);
-            if (!$desired) {
+            if (!$desired || $direct && $direct['role']==='viewer' && $desired['role']!=='owner') {
                 if ($direct) {
                     $this->change('UPDATE familyhub_members SET active=0 WHERE scope_id=? AND account_id=?', [$scope['id'], $account]);
                 }
             } elseif ($direct) {
                 $pending=isset($pendingReservations[$account]);
                 $this->change('UPDATE familyhub_members SET role=?,active=? WHERE scope_id=? AND account_id=?', [$desired['role'],$pending?0:1, $scope['id'], $account]);
-            } elseif ($member['role'] !== $desired['role']) {
+            } elseif ($member['role'] !== 'viewer' && $member['role'] !== $desired['role']) {
                 $this->change('INSERT INTO familyhub_members(scope_id,user_id,account_id,role,active) VALUES(?,?,?,?,1)', [$scope['id'], $member['userId'], $account, $desired['role']]);
             }
         }
@@ -620,6 +647,16 @@ class NativeCryptoScopeV2 extends NativeDatabase
         if ($plan['transfer']) {
             $scope['owner_id'] = (int)$plan['newOwner']['userId'];
             $this->change('UPDATE familyhub_scopes SET owner_id=? WHERE id=?', [$scope['owner_id'], $scope['id']]);
+        }
+        $access=new NativeOrganizationAccess($this->container);
+        $related=(int)$scope['effective_access_policy_version']===3 ? $access->relatedScopeIds($scope['id']) : [$scope['id']];
+        foreach ($plan['retiredReaders'] as $account) {
+            $access->reconcileRevocations($related,$account);
+        }
+        foreach ($plan['additions'] as $account=>$addition) {
+            if (empty($addition['preauthorization'])) {
+                $access->reconcileRevocations($related,$account);
+            }
         }
         $this->change('UPDATE familyhub_scopes SET access_revision=access_revision+1 WHERE id=?', [$scope['id']]);
         $scope['access_revision'] = (int)$scope['access_revision'] + 1;
@@ -766,7 +803,9 @@ class NativeCryptoScopeV2 extends NativeDatabase
         if ((int)$head['access_revision'] !== (int)$scope['effective_access_revision']) {
             throw new NativeError('crypto_scope_rotation_required',409);
         }
-        foreach ($this->body($head)['members'] as $participant) {
+        $members=$this->body($head)['members'];
+        $this->assertReaderKeysCurrent($scope['id'],$members);
+        foreach ($members as $participant) {
             if (NativeCryptoAccountTombstoneV2::account($this->pdo,$participant['accountId'])) {
                 throw new NativeError('crypto_scope_rotation_required',409);
             }
@@ -774,6 +813,17 @@ class NativeCryptoScopeV2 extends NativeDatabase
             if (!$directory || $participant['deviceSnapshotHash'] !== $directory['device_snapshot_hash'] && !NativeCryptoMigrationGenerationV3::retainedScope($this->pdo,$scope['id'],$head['head_hash'])) {
                 throw new NativeError('crypto_scope_rotation_required',409);
             }
+        }
+    }
+
+    /** An existing key known to a retired reader cannot protect any more business writes. */
+    private function assertReaderKeysCurrent($scopeId, array $members)
+    {
+        $access=new NativeOrganizationAccess($this->container);
+        foreach ($members as $member) {
+            if ($member['role'] !== 'viewer') { continue; }
+            $effective=$access->visibleScope($scopeId,$member['accountId']);
+            if (!$effective) { throw new NativeError('crypto_scope_rotation_required',409); }
         }
     }
 
@@ -823,6 +873,11 @@ class NativeCryptoScopeV2 extends NativeDatabase
         $candidate = $this->head($scope['id'], $p['headHash']);
         $body = $this->body($candidate);
         $this->assertNoDeletedMembers($body['members']);
+        if (in_array('viewer',array_column($body['members'],'role'),true)) {
+            // An authorized leadership change can take effect with this candidate.
+            (new NativeCryptoAccessV2($this->container))->preview($body,
+                fn()=>$this->assertReaderKeysCurrent($scope['id'],$body['members']));
+        }
         if ($candidate['state'] !== 'pending' || $candidate['previous_head_hash'] !== ($current['head_hash'] ?? NativeCryptoDirectoryV2::ZERO)) {
             throw new NativeError('crypto_scope_head_conflict', 409);
         }
@@ -1299,12 +1354,12 @@ class NativeCryptoScopeV2 extends NativeDatabase
         throw new NativeError('unsupported_operation', 404);
     }
 
-    /** Preserve every effective legacy reader, including policy2 organizational leaders. */
-    public function effectiveMembers($sid)
+    /** Stored membership is only needed to plan the signed removal of retired reader rows. */
+    public function effectiveMembers($sid, $includeRetiredReaders = false)
     {
         $access = new NativeOrganizationAccess($this->container);
         $members = [];
-        foreach ($access->members($sid) as $member) {
+        foreach ($access->members($sid,$includeRetiredReaders) as $member) {
             $members[$member['accountId']] = $member;
         }
         $scope = $this->one('SELECT * FROM familyhub_scopes WHERE id=?', [$sid]);
@@ -1312,13 +1367,13 @@ class NativeCryptoScopeV2 extends NativeDatabase
         if ($parent) {
             $rows = $this->many("SELECT m.account_id,m.user_id FROM familyhub_members m JOIN familyhub_scopes p ON p.id=m.scope_id LEFT JOIN familyhub_organization_leaders l ON l.scope_id=p.id AND l.account_id=m.account_id JOIN users u ON u.id=m.user_id JOIN familyhub_accounts a ON a.user_id=m.user_id AND a.account_id=m.account_id WHERE m.scope_id=? AND p.kind='organization' AND p.access_policy_version=2 AND m.active=1 AND u.is_active=1 AND (m.role='owner' OR l.account_id IS NOT NULL) ORDER BY m.account_id", [$parent]);
             foreach ($rows as $row) {
-                $effective = $access->visibleScope($sid, $row['account_id']);
+                $effective = $access->visibleScope($sid, $row['account_id'], $includeRetiredReaders);
                 if ($effective && !isset($members[$row['account_id']])) {
                     $members[$row['account_id']] = ['accountId' => $row['account_id'], 'userId' => (int)$row['user_id'], 'role' => $effective['role']];
                 }
             }
         }
-        foreach((new NativeCryptoInvitationPreauthorizationV5($this->container))->reservations($sid)as $reservation){
+        foreach((new NativeCryptoInvitationPreauthorizationV5($this->container))->reservations($sid,$includeRetiredReaders)as $reservation){
             if(!isset($members[$reservation['account_id']]))$members[$reservation['account_id']]=['accountId'=>$reservation['account_id'],'userId'=>(int)$reservation['user_id'],'role'=>$reservation['projectedMember']['role'],'invitationPreauthorization'=>true];
         }
         ksort($members, SORT_STRING);
@@ -1336,7 +1391,7 @@ class NativeCryptoScopeV2 extends NativeDatabase
         }
         $access = new NativeOrganizationAccess($this->container);
         $account = $actor['user']['account_id'];
-        $rows = $this->many('SELECT s.id FROM familyhub_scopes s WHERE s.id>? AND s.deleted_at IS NULL AND (EXISTS (SELECT 1 FROM familyhub_members m WHERE m.scope_id=s.id AND m.account_id=? AND m.user_id=? AND m.active=1) OR EXISTS (SELECT 1 FROM familyhub_members m JOIN familyhub_scopes parent ON parent.id=m.scope_id LEFT JOIN familyhub_organization_leaders leader ON leader.scope_id=parent.id AND leader.account_id=m.account_id WHERE (parent.id=s.parent_scope_id OR parent.id=s.organization_id) AND m.account_id=? AND m.user_id=? AND m.active=1 AND (parent.access_policy_version=3 OR (parent.access_policy_version=2 AND (m.role=\'owner\' OR leader.account_id IS NOT NULL))))) ORDER BY s.id LIMIT '.($limit + 1), [$after, $account, $actor['user']['id'], $account, $actor['user']['id']]);
+        $rows = $this->many('SELECT s.id FROM familyhub_scopes s WHERE s.id>? AND s.deleted_at IS NULL AND '.NativeOrganizationAccess::catalogVisibilitySql().' ORDER BY s.id LIMIT '.($limit + 1), [$after,$account,$account,$actor['user']['id'],$account,$actor['user']['id']]);
         $out = [];
         $recordPolicyVersions = [];
         $recordPolicy = new NativeCryptoRecordPolicyV1($this->container);

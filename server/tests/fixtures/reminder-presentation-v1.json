@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "fallback": {
+    "sl": "Opomnik",
+    "en": "Reminder"
+  },
+  "body": {
+    "sl": "Odprite Jivie za ogled podrobnosti.",
+    "en": "Open Jivie to view details."
+  },
+  "kinds": [
+    {
+      "kind": "task",
+      "sl": "Opomnik za opravilo",
+      "en": "Task reminder",
+      "remote": true
+    },
+    {
+      "kind": "task_due",
+      "sl": "Rok opravila",
+      "en": "Task due",
+      "remote": true
+    },
+    {
+      "kind": "task_before_due",
+      "sl": "Opomnik pred rokom opravila",
+      "en": "Task due soon",
+      "remote": true
+    },
+    {
+      "kind": "event",
+      "sl": "Opomnik za dogodek",
+      "en": "Event reminder",
+      "remote": true
+    },
+    {
+      "kind": "event_start",
+      "sl": "Začetek dogodka",
+      "en": "Event starting",
+      "remote": false
+    },
+    {
+      "kind": "finance",
+      "sl": "Finančni opomnik",
+      "en": "Financial reminder",
+      "remote": true
+    },
+    {
+      "kind": "snoozed",
+      "sl": "Odloženi opomnik",
+      "en": "Snoozed reminder",
+      "remote": false
+    }
+  ]
+}

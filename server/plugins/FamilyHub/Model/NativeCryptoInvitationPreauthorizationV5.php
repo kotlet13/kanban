@@ -37,7 +37,7 @@ class NativeCryptoInvitationPreauthorizationV5 extends NativeCryptoInvitationV2
 
     private function context($scope,$account,$role)
     {
-        if (!in_array((int)$scope['effective_access_policy_version'],[1,2,3],true) || !in_array($role,['member','viewer'],true)) throw new NativeError('crypto_invitation_preauthorization_policy',409);
+        if (!in_array((int)$scope['effective_access_policy_version'],[1,2,3],true) || $role!=='member') throw new NativeError('crypto_invitation_preauthorization_policy',409);
         $directory=(new NativeCryptoDirectoryV2($this->container))->current($account);
         if (!$directory) throw new NativeError('crypto_invitation_recipient_setup_required',409);
         $snapshot=json_decode($directory['snapshot'],true,34,JSON_THROW_ON_ERROR);
@@ -82,6 +82,7 @@ class NativeCryptoInvitationPreauthorizationV5 extends NativeCryptoInvitationV2
     {
         $this->fields($entry,['accountId','invitationId','preauthorizationProofHash','invitationScopeId']);
         $row=$this->invitation($entry['invitationId']);$binding=$this->binding($row);
+        if ($row['role'] !== 'member') throw new NativeError('invitation_invalid',404);
         $proof=json_decode($row['authorization'],true,34,JSON_THROW_ON_ERROR);
         $parent=$scope['parent_scope_id']??$scope['organization_id']??null;
         if (!$binding || $row['recipient_account_id']!==$entry['accountId'] || $row['scope_id']!==$entry['invitationScopeId'] || $entry['preauthorizationProofHash']!==NativeCryptoV2Codec::hash((object)$proof) || $scope['id']!==$row['scope_id'] && ($scope['kind']!=='project'||$parent!==$row['scope_id'])) throw new NativeError('crypto_invitation_preauthorization_invalid',409);
@@ -114,7 +115,9 @@ class NativeCryptoInvitationPreauthorizationV5 extends NativeCryptoInvitationV2
     {
         $prior=$this->invitation($old['invitation_id']);[$next]=NativeCryptoCodec::decode(json_decode($row['authorization'],true,34,JSON_THROW_ON_ERROR));
         $explicit=$next['operation']==='crypto2.invitations.resend'&&($next['payload']['replacesInvitationId']??null)===$prior['id'];
-        if($prior['recipient_account_id']!==$row['recipient_account_id']||$prior['scope_id']!==$row['scope_id']||$old['invitation_scope_id']!==$row['scope_id']||$prior['state']==='consumed'||(!$explicit&&!in_array($prior['state'],['revoked','declined'],true)&&(int)$prior['expires_at']>time()))throw new NativeError('crypto_invitation_preauthorization_conflict',409);
+        if($prior['recipient_account_id']!==$row['recipient_account_id']||$prior['scope_id']!==$row['scope_id']||$old['invitation_scope_id']!==$row['scope_id'])throw new NativeError('crypto_invitation_preauthorization_conflict',409);
+        if ($prior['role']==='viewer' && $row['role']==='member') return;
+        if($prior['state']==='consumed'||(!$explicit&&!in_array($prior['state'],['revoked','declined'],true)&&(int)$prior['expires_at']>time()))throw new NativeError('crypto_invitation_preauthorization_conflict',409);
     }
 
     public function validatePreauthorizations($scope,$body)
@@ -134,13 +137,14 @@ class NativeCryptoInvitationPreauthorizationV5 extends NativeCryptoInvitationV2
         return array_values($conditions);
     }
 
-    public function reservations($sid)
+    public function reservations($sid,$includeRetiredReaders=false)
     {
         if(!self::ready($this->pdo))return [];
         $scope=$this->one('SELECT * FROM familyhub_scopes WHERE id=?',[$sid]);if(!$scope)return [];
         $ids=[$sid];$parent=$scope['parent_scope_id']??$scope['organization_id']??null;
         if($parent&&$scope['kind']==='project'&&(int)($this->one('SELECT access_policy_version FROM familyhub_scopes WHERE id=?',[$parent])['access_policy_version']??0)===3)$ids[]=$parent;
-        $rows=$this->many("SELECT r.*,a.user_id FROM familyhub_crypto_invitation_reservations_v5 r JOIN familyhub_accounts a ON a.account_id=r.account_id JOIN users u ON u.id=a.user_id WHERE r.scope_id IN (".implode(',',array_fill(0,count($ids),'?')).") AND r.state='reserved' AND u.is_active=1 ORDER BY r.scope_id,r.account_id",$ids);
+        $roleFilter=$includeRetiredReaders?'':" AND i.role='member'";
+        $rows=$this->many("SELECT r.*,a.user_id FROM familyhub_crypto_invitation_reservations_v5 r JOIN familyhub_crypto_invitations_v2 i ON i.id=r.invitation_id".$roleFilter." JOIN familyhub_accounts a ON a.account_id=r.account_id JOIN users u ON u.id=a.user_id WHERE r.scope_id IN (".implode(',',array_fill(0,count($ids),'?')).") AND r.state='reserved' AND u.is_active=1 ORDER BY r.scope_id,r.account_id",$ids);
         $out=[];foreach($rows as $row){
             if(isset($out[$row['account_id']])&&$out[$row['account_id']]['scope_id']===$sid&&$row['scope_id']!==$sid)continue;
             $m=json_decode($row['member'],true,34,JSON_THROW_ON_ERROR);
@@ -171,7 +175,7 @@ class NativeCryptoInvitationPreauthorizationV5 extends NativeCryptoInvitationV2
             }else{$this->change("INSERT INTO familyhub_crypto_invitation_reservations_v5 VALUES(?,?,?,?,?,?,'reserved')",array_merge([$scope['id'],$entry['accountId']],$args));}
         }
         foreach($this->many("SELECT * FROM familyhub_crypto_invitation_reservations_v5 WHERE scope_id=? AND state='reserved'",[$scope['id']])as $row)if(!isset($keep[$row['account_id']])){
-            if(isset($byAccount[$row['account_id']])&&!$this->consented($row['invitation_id']))throw new NativeError('crypto_invitation_consent_required',409);
+            if(isset($byAccount[$row['account_id']])&&!$this->consented($row['invitation_id'])&&$this->invitation($row['invitation_id'])['role']!=='viewer')throw new NativeError('crypto_invitation_consent_required',409);
             $this->change("UPDATE familyhub_crypto_invitation_reservations_v5 SET state='retired' WHERE scope_id=? AND account_id=?",[$scope['id'],$row['account_id']]);
             if(!isset($byAccount[$row['account_id']])&&$row['invitation_scope_id']===$scope['id'])$this->change("UPDATE familyhub_crypto_invitations_v2 SET state='revoked' WHERE id=? AND state IN ('pending','accepted')",[$row['invitation_id']]);
         }
@@ -224,6 +228,7 @@ class NativeCryptoInvitationPreauthorizationV5 extends NativeCryptoInvitationV2
 
     public function acceptPrepared($row,$p,$actor,$acceptanceHash)
     {
+        if ($row['role']!=='member') throw new NativeError('invitation_invalid',404);
         $publication=$this->publication($row['id']);$binding=$this->binding($row);
         if(!$publication||($p['preauthorizationHeadHash']??null)!==$publication['head_hash'])throw new NativeError('crypto_invitation_preparation_pending',409);
         $directory=(new NativeCryptoDirectoryV2($this->container))->current($actor['user']['account_id']);
@@ -255,6 +260,8 @@ class NativeCryptoInvitationPreauthorizationV5 extends NativeCryptoInvitationV2
         $member=$this->one('SELECT active,role FROM familyhub_members WHERE scope_id=? AND account_id=? AND user_id=?',[$row['scope_id'],$row['recipient_account_id'],$user['user_id']]);
         if(!$member||(int)$member['active']!==0||$member['role']!==$row['role'])throw new NativeError('crypto_invitation_preauthorization_changed',409);
         $this->change('UPDATE familyhub_members SET active=1 WHERE scope_id=? AND account_id=? AND user_id=?',[$row['scope_id'],$row['recipient_account_id'],$user['user_id']]);
+        $access=new NativeOrganizationAccess($this->container);
+        $access->reconcileRevocations(array_column($refs,'scopeId'),$row['recipient_account_id']);
         $this->consume(['invitationId'=>$row['id'],'acceptanceProofHash'=>$acceptanceHash]);
         return ['state'=>'keysReady','admissionMode'=>'preauthorized','activatedHeadHash'=>$publication['head_hash']];
     }

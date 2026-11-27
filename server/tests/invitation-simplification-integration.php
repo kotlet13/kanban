@@ -29,6 +29,14 @@ $created=api('invitations3.create',$request,$owner['token']);$inv=$created['invi
 check(!$created['deliveryQueued']&&!isset($created['token'])&&$inv['recipientEmail']===null&&$inv['recipientUsername']===$target['user']['username'],'username creates private account-bound invitation with no email disclosure or secret');
 check(q('SELECT recipient_account_id FROM familyhub_invitations WHERE id=?',[$inv['id']])[0]['recipient_account_id']===$target['user']['accountId']&&q('SELECT * FROM familyhub_invitation_mail WHERE invitation_id=?',[$inv['id']])===[],'native account binding with no SMTP job');
 check(api('invitations3.create',$request,$owner['token'])===$created,'recipient create idempotent replay');$changed=$request;$changed['role']='viewer';deny('invitations3.create',$changed,$owner['token'],'idempotency_mismatch');
+resetRates();
+$changed['requestId']=uuid();deny('invitations3.create',$changed,$owner['token'],'validation_error');
+$legacy=create($target['user']['username'],$child)['invitation'];
+q("UPDATE familyhub_invitations SET role='viewer' WHERE id=?",[$legacy['id']]);
+deny('invitations3.resend',['scopeId'=>$child['id'],'invitationId'=>$legacy['id'],'language'=>'sl','requestId'=>uuid()],$owner['token'],'validation_error');
+deny('invitations3.accept',['invitationId'=>$legacy['id']],$target['token'],'invitation_invalid');
+check(q('SELECT accepted_at,revoked_at FROM familyhub_invitations WHERE id=?',[$legacy['id']])[0]===['accepted_at'=>null,'revoked_at'=>null],'rejected viewer resend and acceptance preserve the original invitation');
+resetRates();
 $savedHash=q('SELECT token_hash FROM familyhub_invitations WHERE id=?',[$inv['id']])[0]['token_hash'];$syntheticToken='fhi3_'.str_repeat('a',64);q('UPDATE familyhub_invitations SET token_hash=? WHERE id=?',[hash('sha256',$syntheticToken),$inv['id']]);
 check(!api('invitations3.preview',['token'=>$syntheticToken])['registrationAllowed'],'username token preview never offers registration');deny('auth.registerInvitation3',['token'=>$syntheticToken,'username'=>$prefix.'_signup','password'=>$password,'displayName'=>'No automatic join','deviceName'=>'Synthetic'],'','invitation_authentication_required');q('UPDATE familyhub_invitations SET token_hash=? WHERE id=?',[$savedHash,$inv['id']]);
 $pending=api('invitations3.pending',[],$target['token'])['invitations'];check(count($pending)===1&&$pending[0]['scope']['id']===$child['id']&&!$pending[0]['registrationAllowed']&&$pending[0]['requiresExplicitAcceptance'],'unverified-email account sees username invitation and explicit acceptance only');

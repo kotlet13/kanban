@@ -27,15 +27,15 @@ $catalog = array_values(array_filter(call('crypto2.scopes.catalog',[],$external)
 $p = ['scopeId'=>$sid,'membershipHeadHash'=>$newHeads[$sid]['headHash'],'expectedAccessRevision'=>$catalog['accessRevision'],'authorDirectoryHeadHash'=>$externalState['headHash'],'expiresAtEpoch'=>time()+3600];
 $before = q('SELECT * FROM familyhub_members WHERE scope_id=? ORDER BY account_id',[$sid]);
 [$requested,$proof] = leaveWrite2('crypto2.access.leaveRequest',$p,$external,$externalKey);
-ck($requested['state']==='pending'&&$requested['requestHash']===NativeCryptoV2Codec::hash((object)$proof),'nonmanager viewer may sign a removal request without signing a new head or receiving management authority');
+ck($requested['state']==='pending'&&$requested['requestHash']===NativeCryptoV2Codec::hash((object)$proof),'nonmanager member may sign a removal request without signing a new head or receiving management authority');
 ck(q('SELECT * FROM familyhub_members WHERE scope_id=? ORDER BY account_id',[$sid])===$before,'request alone changes no membership or key authority');
 [$helper,$actor] = leaveHelper2($external);
 $status = $helper->read('crypto2.access.leaveStatus',['requestHash'=>$requested['requestHash']],$actor);
 ck($status['state']==='pending'&&$status['headHash']===null,'own minimal outcome contains no scope roster or ciphertext');
 [$manager,$managerActor] = leaveHelper2($bob);
 $pending = $manager->read('crypto2.access.leaveRequests',['scopeId'=>$sid,'limit'=>1],$managerActor);
-ck(count($pending['requests'])===1&&$pending['requests'][0]['authorization']===$proof,'current real manager discovers exact signed viewer request');
-deny(fn()=>$helper->read('crypto2.access.leaveRequests',['scopeId'=>$sid],$actor),'permission_revoked','viewer request never grants manager discovery access');
+ck(count($pending['requests'])===1&&$pending['requests'][0]['authorization']===$proof,'current real manager discovers exact signed member request');
+deny(fn()=>$helper->read('crypto2.access.leaveRequests',['scopeId'=>$sid],$actor),'permission_revoked','member request never grants manager discovery access');
 [$other,$otherActor] = leaveHelper2($ordinary);
 deny(fn()=>$other->read('crypto2.access.leaveStatus',['requestHash'=>$requested['requestHash']],$otherActor),'permission_revoked','foreign member cannot read another account minimal leave outcome');
 $ownerP=$p;$ownerP['authorDirectoryHeadHash']=$bobState['headHash'];

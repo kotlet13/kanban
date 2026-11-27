@@ -183,8 +183,8 @@ class NativeCryptoAuthoritySnapshotV2 extends NativeDatabase
             // Same direct/inherited visibility admission as scopes.catalog,
             // restricted to this root. Bound SQL rows before assembling proofs.
             $account = $actor['user']['account_id']; $user = $actor['user']['id'];
-            $visible = "(EXISTS (SELECT 1 FROM familyhub_members m WHERE m.scope_id=s.id AND m.account_id=? AND m.user_id=? AND m.active=1) OR EXISTS (SELECT 1 FROM familyhub_members m JOIN familyhub_scopes parent ON parent.id=m.scope_id LEFT JOIN familyhub_organization_leaders leader ON leader.scope_id=parent.id AND leader.account_id=m.account_id WHERE (parent.id=s.parent_scope_id OR parent.id=s.organization_id) AND m.account_id=? AND m.user_id=? AND m.active=1 AND (parent.access_policy_version=3 OR (parent.access_policy_version=2 AND (m.role='owner' OR leader.account_id IS NOT NULL)))))";
-            $rows = $include ? $this->many('SELECT s.id FROM familyhub_scopes s WHERE s.deleted_at IS NULL AND (s.id=? OR s.parent_scope_id=? OR s.organization_id=?) AND s.id>? AND '.$visible.' ORDER BY s.id LIMIT '.($limit+1), [$root,$root,$root,$after,$account,$user,$account,$user]) : [['id'=>$sid]];
+            $visible = NativeOrganizationAccess::catalogVisibilitySql();
+            $rows = $include ? $this->many('SELECT s.id FROM familyhub_scopes s WHERE s.deleted_at IS NULL AND (s.id=? OR s.parent_scope_id=? OR s.organization_id=?) AND s.id>? AND '.$visible.' ORDER BY s.id LIMIT '.($limit+1), [$root,$root,$root,$after,$account,$account,$user,$account,$user]) : [['id'=>$sid]];
             foreach ($rows as $row) {
                 if (!$access->visibleScope($row['id'], $actor['user']['account_id'])) { continue; }
                 $ids[] = $row['id'];

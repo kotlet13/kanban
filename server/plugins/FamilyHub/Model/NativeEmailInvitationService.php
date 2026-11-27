@@ -96,10 +96,10 @@ class NativeEmailInvitationService extends NativeInvitationService
                     if ($recipient['email']===null && !$this->one('SELECT u.id FROM users u JOIN familyhub_accounts a ON a.user_id=u.id WHERE a.account_id=? AND u.is_active=1',[$recipient['account']])) { throw new NativeError('recipient_unavailable',409); }
                     $role=$old['role'];
                 } else {
-                    if (!in_array($params['role'],['member','viewer'],true)) { throw new NativeError('validation_error'); }
                     $role=$params['role']; $recipient=$this->recipient($params,$user);
                     if (isset($params['recipientAccountId']) && (!$v3 || $recipient['email']!==null || $recipient['account']!==$this->uuid($params['recipientAccountId']))) { throw new NativeError('recipient_unavailable',409); }
                 }
+                if ($role!=='member') { throw new NativeError('validation_error'); }
                 $result=$this->issueInvitation($scopeId,$user,$recipient,$role,$params['language'],$duration,$v3,$accessScope);
                 if (isset($old)) {
                     $this->change('UPDATE familyhub_invitations SET revoked_at=? WHERE id=?',[time(),$old['id']]);

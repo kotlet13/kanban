@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "fallback": {
+    "sl": "Novo obvestilo",
+    "en": "New notification"
+  },
+  "body": {
+    "sl": "Odprite Jivie za ogled podrobnosti.",
+    "en": "Open Jivie to view details."
+  },
+  "events": [
+    {
+      "kind": "task.assigned",
+      "sl": "Dodeljeno vam je opravilo",
+      "en": "Task assigned to you"
+    },
+    {
+      "kind": "task.created",
+      "sl": "Dodano opravilo",
+      "en": "Task added"
+    },
+    {
+      "kind": "task.updated",
+      "sl": "Opravilo spremenjeno",
+      "en": "Task updated"
+    },
+    {
+      "kind": "task.completed",
+      "sl": "Opravilo zaključeno",
+      "en": "Task completed"
+    },
+    {
+      "kind": "task.deleted",
+      "sl": "Opravilo izbrisano",
+      "en": "Task deleted"
+    },
+    {
+      "kind": "event.assigned",
+      "sl": "Dodeljen vam je dogodek",
+      "en": "Event assigned to you"
+    },
+    {
+      "kind": "event.created",
+      "sl": "Dodan dogodek",
+      "en": "Event added"
+    },
+    {
+      "kind": "event.updated",
+      "sl": "Dogodek spremenjen",
+      "en": "Event updated"
+    },
+    {
+      "kind": "event.deleted",
+      "sl": "Dogodek izbrisan",
+      "en": "Event deleted"
+    },
+    {
+      "kind": "project.created",
+      "sl": "Dodan projekt",
+      "en": "Project added"
+    },
+    {
+      "kind": "project.updated",
+      "sl": "Projekt spremenjen",
+      "en": "Project updated"
+    },
+    {
+      "kind": "project.deleted",
+      "sl": "Projekt izbrisan",
+      "en": "Project deleted"
+    },
+    {
+      "kind": "shoppingList.created",
+      "sl": "Dodan nakupovalni seznam",
+      "en": "Shopping list added"
+    },
+    {
+      "kind": "shoppingList.updated",
+      "sl": "Nakupovalni seznam spremenjen",
+      "en": "Shopping list updated"
+    },
+    {
+      "kind": "shoppingList.deleted",
+      "sl": "Nakupovalni seznam izbrisan",
+      "en": "Shopping list deleted"
+    },
+    {
+      "kind": "shoppingItem.created",
+      "sl": "Dodan izdelek na nakupovalni seznam",
+      "en": "Item added to shopping list"
+    },
+    {
+      "kind": "shoppingItem.updated",
+      "sl": "Izdelek na seznamu spremenjen",
+      "en": "Shopping item updated"
+    },
+    {
+      "kind": "shoppingItem.checked",
+      "sl": "Izdelek označen kot kupljen",
+      "en": "Item marked as bought"
+    },
+    {
+      "kind": "shoppingItem.deleted",
+      "sl": "Izdelek odstranjen s seznama",
+      "en": "Item removed from shopping list"
+    },
+    {
+      "kind": "idea.created",
+      "sl": "Dodana ideja",
+      "en": "Idea added"
+    },
+    {
+      "kind": "idea.updated",
+      "sl": "Ideja spremenjena",
+      "en": "Idea updated"
+    },
+    {
+      "kind": "idea.deleted",
+      "sl": "Ideja izbrisana",
+      "en": "Idea deleted"
+    },
+    {
+      "kind": "financeAccount.created",
+      "sl": "Dodan finančni račun",
+      "en": "Financial account added"
+    },
+    {
+      "kind": "financeAccount.updated",
+      "sl": "Finančni račun spremenjen",
+      "en": "Financial account updated"
+    },
+    {
+      "kind": "financeAccount.deleted",
+      "sl": "Finančni račun izbrisan",
+      "en": "Financial account deleted"
+    },
+    {
+      "kind": "financeEntry.created",
+      "sl": "Dodan finančni vnos",
+      "en": "Financial entry added"
+    },
+    {
+      "kind": "financeEntry.updated",
+      "sl": "Finančni vnos spremenjen",
+      "en": "Financial entry updated"
+    },
+    {
+      "kind": "financeEntry.deleted",
+      "sl": "Finančni vnos izbrisan",
+      "en": "Financial entry deleted"
+    },
+    {
+      "kind": "personalFinanceEntry.created",
+      "sl": "Dodan finančni vnos",
+      "en": "Financial entry added"
+    },
+    {
+      "kind": "personalFinanceEntry.updated",
+      "sl": "Finančni vnos spremenjen",
+      "en": "Financial entry updated"
+    },
+    {
+      "kind": "personalFinanceEntry.deleted",
+      "sl": "Finančni vnos izbrisan",
+      "en": "Financial entry deleted"
+    },
+    {
+      "kind": "financeTransfer.created",
+      "sl": "Dodan prenos med računi",
+      "en": "Account transfer added"
+    },
+    {
+      "kind": "financeTransfer.updated",
+      "sl": "Prenos med računi spremenjen",
+      "en": "Account transfer updated"
+    },
+    {
+      "kind": "financeTransfer.deleted",
+      "sl": "Prenos med računi izbrisan",
+      "en": "Account transfer deleted"
+    },
+    {
+      "kind": "reminder.due",
+      "sl": "Opomnik",
+      "en": "Reminder"
+    },
+    {
+      "kind": "invitation.accepted",
+      "sl": "Povabilo sprejeto",
+      "en": "Invitation accepted"
+    },
+    {
+      "kind": "member.joined",
+      "sl": "Nov član prostora",
+      "en": "New space member"
+    }
+  ]
+}

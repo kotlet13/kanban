@@ -14,7 +14,7 @@ $pdo->exec('CREATE TABLE familyhub_inbox(id INTEGER PRIMARY KEY AUTOINCREMENT,ev
 $invites=new Invitations($container);$notices=new Notices($container);$notifications=new Notifications($container);
 function invitationFixture($sid,$head,$owner,$recipient,$override=[]) {
     global $invites;
-    $id=uid();$payload=array_replace(['scopeId'=>$sid,'invitationId'=>$id,'recipient'=>['kind'=>'email','value'=>$recipient['email'],'accountId'=>null],'role'=>'viewer','expiresAt'=>time()+3600,'language'=>'en','expectedAccessRevision'=>0,'membershipHeadHash'=>$head,'authorDirectoryHeadHash'=>$owner['head'],'tokenHash'=>hash('sha256',random_bytes(32))],$override);
+    $id=uid();$payload=array_replace(['scopeId'=>$sid,'invitationId'=>$id,'recipient'=>['kind'=>'email','value'=>$recipient['email'],'accountId'=>null],'role'=>'member','expiresAt'=>time()+3600,'language'=>'en','expectedAccessRevision'=>0,'membershipHeadHash'=>$head,'authorDirectoryHeadHash'=>$owner['head'],'tokenHash'=>hash('sha256',random_bytes(32))],$override);
     $proof=signCommand('crypto2.invitations.create',$payload,$owner);
     sql('INSERT INTO familyhub_crypto_invitations_v2 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)',[$id,$sid,$owner['user']['account_id'],$owner['device']['id'],$payload['recipient']['kind'],$payload['recipient']['value'],$payload['recipient']['accountId'],$payload['role'],$payload['tokenHash'],time(),$payload['expiresAt'],'pending',json_encode($proof),'en']);
     $accept=['scopeId'=>$sid,'invitationId'=>$id,'tokenHash'=>$payload['tokenHash'],'creatorProofHash'=>V2::hash((object)$proof),'role'=>$payload['role'],'expiresAt'=>$payload['expiresAt'],'membershipHeadHash'=>$head,'authorDirectoryHeadHash'=>$recipient['head']];

@@ -70,7 +70,7 @@ class NativeCryptoInvitationV2 extends NativeDatabase
 
     public function usable($row)
     {
-        if (!$row || !in_array($row['state'], ['pending','accepted'], true) || (int)$row['expires_at'] <= time()) {
+        if (!$row || $row['role'] !== 'member' || !in_array($row['state'], ['pending','accepted'], true) || (int)$row['expires_at'] <= time()) {
             throw new NativeError('invitation_invalid', 404);
         }
         $user = $this->one('SELECT a.account_id,u.* FROM familyhub_accounts a JOIN users u ON u.id=a.user_id WHERE a.account_id=? AND u.is_active=1', [$row['creator_account_id']]);
@@ -324,14 +324,14 @@ class NativeCryptoInvitationV2 extends NativeDatabase
         }
         $optional=['preauthorization'];if($op==='crypto2.invitations.resend')$optional[]='replacesInvitationId';
         $this->fields($p, ['scopeId','invitationId','recipient','role','expiresAt','language','expectedAccessRevision','membershipHeadHash','authorDirectoryHeadHash','tokenHash'], $optional);
-        if (!in_array($op, ['crypto2.invitations.create','crypto2.invitations.resend'], true) || !is_array($p['recipient'])) {
+        if (!in_array($op, ['crypto2.invitations.create','crypto2.invitations.resend'], true) || $p['role'] !== 'member' || !is_array($p['recipient'])) {
             throw new NativeError('validation_error');
         }
         $this->fields($p['recipient'], ['kind','value','accountId']);
         $prepared=new NativeCryptoInvitationPreauthorizationV5($this->container);
         $recipient = isset($p['preauthorization'])?$prepared->resolveRecipient($p['recipient']['value']):$this->recipient($p['recipient']['value']);
         if(isset($p['preauthorization']))$prepared->validateCreation($p,$scope,$recipient);
-        if (NativeCryptoCodec::canonical((object)$recipient) !== NativeCryptoCodec::canonical((object)$p['recipient']) || $recipient['accountId'] === $actor['user']['account_id'] || !in_array($p['role'], ['member','viewer'], true) || !in_array($p['language'], ['sl','en'], true) || !is_int($p['expiresAt']) || $p['expiresAt'] < time() + 60 || $p['expiresAt'] > time() + 604800 || !is_string($p['tokenHash']) || !preg_match('/^[0-9a-f]{64}$/D', $p['tokenHash'])) {
+        if (NativeCryptoCodec::canonical((object)$recipient) !== NativeCryptoCodec::canonical((object)$p['recipient']) || $recipient['accountId'] === $actor['user']['account_id'] || !in_array($p['language'], ['sl','en'], true) || !is_int($p['expiresAt']) || $p['expiresAt'] < time() + 60 || $p['expiresAt'] > time() + 604800 || !is_string($p['tokenHash']) || !preg_match('/^[0-9a-f]{64}$/D', $p['tokenHash'])) {
             throw new NativeError('validation_error');
         }
         if ($deliveryToken !== null && !hash_equals($p['tokenHash'], hash('sha256', self::token($deliveryToken)))) {

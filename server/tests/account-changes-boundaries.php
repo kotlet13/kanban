@@ -10,7 +10,7 @@ $before=$probe(null);
 ck(array_column($before['scopes'],'scopeId')===[id(3),id(4),id(6)],'version3 inherited child is discovered without direct child membership');
 $current=$before['cursor'];sql('INSERT INTO familyhub_moderation_blocks(scope_id,account_id,created_at) VALUES(?,?,1)',[id(3),id(1)]);
 $blocked=$probe($current);ck(array_column($probe(null)['scopes'],'scopeId')===[id(4)]&&$blocked['accountDomains']===['access'],'blocked parent hides inherited child and creates access hint');
-sql('DELETE FROM familyhub_moderation_blocks');sql('INSERT INTO familyhub_members VALUES(?,?,?,?,1)',[id(6),1,id(1),'viewer']);
+sql('DELETE FROM familyhub_moderation_blocks');sql('INSERT INTO familyhub_members VALUES(?,?,?,?,1)',[id(6),1,id(1),'member']);
 $current=$probe(null)['cursor'];sql('UPDATE familyhub_members SET active=0 WHERE scope_id=? AND account_id=?',[id(3),id(1)]);
 ck(array_column($probe(null)['scopes'],'scopeId')===[id(4),id(6)]&&$probe($current)['accountDomains']===['access'],'direct child survives parent membership removal without private parent hint');
 sql('UPDATE familyhub_members SET active=1 WHERE scope_id=? AND account_id=?',[id(3),id(1)]);

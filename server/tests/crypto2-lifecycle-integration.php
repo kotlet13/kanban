@@ -5,28 +5,6 @@ define('JIVIE_CRYPTO_TEST_LIFECYCLE_RATE_RETRY',true);
 use Kanboard\Plugin\FamilyHub\Model\NativeCryptoLifecycleV2;
 use Kanboard\Plugin\FamilyHub\Model\NativeCryptoCodec;
 
-function activateLifecycleHead2($scope,$head,$manifest,$state,$u,$key) {
-    $activation=['scopeId'=>$scope['id'],'headHash'=>$head['headHash'],'grantManifestHash'=>$manifest['grantManifestHash'],'authorDirectoryHeadHash'=>$state['headHash']];
-    $parent=$scope['parentScopeId']??null;
-    if($parent===null)return send2('crypto2.scope.activate',$activation,$u,$key);
-    $parentHead=call('crypto2.scope.headGet',['scopeId'=>$parent],$u);
-    $id=\Kanboard\Plugin\FamilyHub\Model\NativeCryptoReservedRecordV2::derive($u['serverId'],$parent,'scopeMetadata');
-    $metadata=row2($parent,$parentHead,$u,$key,$id,'scopeMetadata');
-    $saved=q('SELECT revision,authorization FROM familyhub_crypto_records WHERE scope_id=? AND id=?',[$parent,$metadata['id']]);
-    if(!$saved){
-        $ack=call('crypto2.records.batch',batch2([$metadata],$u,$key),$u)['records'][0];
-        $revision=1;$previous=$ack['recordProofHash'];
-    }else{
-        $revision=(int)$saved[0]['revision'];
-        $previous=\Kanboard\Plugin\FamilyHub\Model\NativeCryptoV2Codec::hash((object)json_decode($saved[0]['authorization'],true)['recordProof']);
-    }
-    $next=row2($parent,$parentHead,$u,$key,$id,'scopeMetadata',$revision,$previous);
-    $bundle=['parentScopeId'=>$parent,'childScopeId'=>$scope['id'],'authorization'=>batch2([$next],$u,$key)];
-    $activation['parentTopologyBatchHash']=hash('sha256',"JivieFinanceTopologyCreationBatch/v3\n".NativeCryptoCodec::canonical((object)$bundle));
-    $inner=content2('crypto2.scope.activate',$activation,$u,$key);
-    return send2('crypto2.scope.activate',['scopeId'=>$scope['id'],'headHash'=>$head['headHash'],'activationProof'=>$inner,'parentTopologyBatch'=>$bundle],$u,$key);
-}
-
 function lifecycleIntent2($sid,$head,$state,$actor,$key,$archived) {
     $prior=call('crypto2.scope.lifecycle.current',['scopeId'=>$sid],$actor)['lifecycle'];
     $intent=['scopeId'=>$sid,'parentActionId'=>uid(),'expectedLifecycleRevision'=>$prior['revision'],'previousLifecycleHash'=>$prior['headHash'],'membershipHeadHash'=>$head['headHash'],'expectedAccessRevision'=>$head['payload']['accessRevision'],'authorDirectoryHeadHash'=>$state['headHash'],'archived'=>$archived];

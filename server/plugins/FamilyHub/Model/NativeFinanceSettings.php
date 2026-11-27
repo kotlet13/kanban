@@ -22,7 +22,7 @@ class NativeFinanceSettings extends NativeDatabase
         } else {
             $account = $this->uuid($params['accountId']);
             if (!in_array($params['grant'], ['none', 'read', 'write'], true)) { throw new NativeError('validation_error'); }
-            $member = $this->one('SELECT m.role FROM familyhub_members m JOIN familyhub_accounts a ON a.account_id=m.account_id AND a.user_id=m.user_id JOIN users u ON u.id=a.user_id WHERE m.scope_id=? AND m.account_id=? AND m.active=1 AND u.is_active=1', [$scope, $account]);
+            $member = $this->one('SELECT m.role FROM familyhub_members m JOIN familyhub_accounts a ON a.account_id=m.account_id AND a.user_id=m.user_id JOIN users u ON u.id=a.user_id WHERE m.scope_id=? AND m.account_id=? AND m.active=1 AND m.role<>\'viewer\' AND u.is_active=1', [$scope, $account]);
             if ((int)$authorized['effective_access_policy_version']===3) { $member=(new NativeOrganizationAccess($this->container))->visibleScope($scope,$account); }
             if (!$member || ($member['role'] === 'viewer' && $params['grant'] === 'write')) { throw new NativeError('invalid_finance_grant'); }
             $this->grant($scope, $account, $params['grant']);

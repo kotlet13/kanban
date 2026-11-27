@@ -31,14 +31,9 @@ class NativeScopeService extends NativeDatabase
                     $ids = array_map(fn ($id) => $this->uuid($id), $params['scopeIds']);
                     $sorted = $ids; sort($sorted, SORT_STRING);
                     if (count(array_unique($ids)) !== count($ids) || $sorted !== $ids) { throw new NativeError('validation_error'); }
-                    $notices = $this->many('SELECT r.scope_id,s.deleted_at FROM familyhub_scope_revocations r JOIN familyhub_scopes s ON s.id=r.scope_id WHERE r.account_id=? AND r.scope_id IN ('.implode(',', array_fill(0, count($ids), '?')).') ORDER BY r.scope_id', array_merge([$user['account_id']], $ids));
-                    $access = new NativeOrganizationAccess($this->container);
-                    $revoked = []; $deleted = [];
-                    foreach ($notices as $notice) {
-                        if ($access->visibleScope($notice['scope_id'], $user['account_id'])) { continue; }
-                        $revoked[] = $notice['scope_id'];
-                        if ($notice['deleted_at'] !== null) { $deleted[] = $notice['scope_id']; }
-                    }
+                    $notices=(new NativeOrganizationAccess($this->container))->revocationNotices($user['account_id'],$ids);
+                    $revoked=array_column($notices,'scope_id');
+                    $deleted=array_column(array_filter($notices,fn($row)=>$row['deleted_at']!==null),'scope_id');
                     return ['accessChangesVersion' => 1, 'serverId' => $this->serverId(),
                         'accountId' => $user['account_id'], 'deviceId' => $actor['device']['id'],
                         'scopeIds' => $ids, 'revokedScopeIds' => $revoked, 'deletedScopeIds' => $deleted];
@@ -57,9 +52,9 @@ class NativeScopeService extends NativeDatabase
                 $rows=array_values(array_filter($rows,fn($row)=>$row['kind']!=='personal' || ((int)$row['owner_id']===(int)$user['id'] && $row['role']==='owner' && $this->one('SELECT scope_id FROM familyhub_personal_scopes WHERE account_id=? AND scope_id=?',[$user['account_id'],$row['id']]))));
                 $result=['scopes' => array_map(fn ($row) => $this->scopeWire($row), array_values(array_filter($rows, fn ($row) => ($includePersonal || $row['kind'] !== 'personal') && ($includeOrganizations || $row['kind'] !== 'organization') && ($includeArchived || !(int)($row['archived']??0)))))];
                 if ($params['includeAccessChanges']??false) {
-                    $revoked=$this->many('SELECT r.scope_id FROM familyhub_scope_revocations r JOIN familyhub_scopes s ON s.id=r.scope_id WHERE r.account_id=? ORDER BY r.scope_id',[$user['account_id']]);
-                    $result['deletedScopeIds']=array_column($this->many('SELECT DISTINCT s.id FROM familyhub_scopes s JOIN familyhub_scope_revocations r ON r.scope_id=s.id WHERE s.deleted_at IS NOT NULL AND r.account_id=? ORDER BY s.id',[$user['account_id']]),'id');
-                    $result['revokedScopeIds']=array_values(array_filter(array_column($revoked,'scope_id'),fn($sid)=>!$access->visibleScope($sid,$user['account_id'])));
+                    $notices=$access->revocationNotices($user['account_id']);
+                    $result['revokedScopeIds']=array_column($notices,'scope_id');
+                    $result['deletedScopeIds']=array_column(array_filter($notices,fn($row)=>$row['deleted_at']!==null),'scope_id');
                 }
                 return $result;
             }
@@ -155,7 +150,7 @@ class NativeScopeService extends NativeDatabase
             if ($operation === 'scopes.members') {
                 $this->fields($params, ['scopeId']);
                 $id = $this->uuid($params['scopeId']); $authorized = $this->scope($id, $user['id']);
-                $rows = $this->many('SELECT m.user_id,m.role,u.username,u.name,m.account_id FROM familyhub_members m JOIN users u ON u.id=m.user_id JOIN familyhub_accounts a ON a.user_id=m.user_id AND a.account_id=m.account_id WHERE m.scope_id=? AND m.active=1 AND u.is_active=1 ORDER BY m.user_id', [$id]);
+                $rows = $this->many('SELECT m.user_id,m.role,u.username,u.name,m.account_id FROM familyhub_members m JOIN users u ON u.id=m.user_id JOIN familyhub_accounts a ON a.user_id=m.user_id AND a.account_id=m.account_id WHERE m.scope_id=? AND m.active=1 AND m.role<>\'viewer\' AND u.is_active=1 ORDER BY m.user_id', [$id]);
                 if ((int)$authorized['effective_access_policy_version']===3) { return ['members'=>(new NativeOrganizationAccess($this->container))->members($id)]; }
                 if ($authorized['kind']==='organization') { return ['members'=>(new NativeSpacesAccessService($this->container))->members($id)]; }
                 if ($authorized['kind'] === 'personal') { $rows = array_values(array_filter($rows, fn ($row) => $row['account_id'] === $user['account_id'])); }

@@ -11,7 +11,7 @@ function q($s,$p=[]){global$pdo;$q=$pdo->prepare($s);$q->execute($p);$r=$q->fetc
 function api($op,$p=[],$token=''){global$service,$ip;return$service->dispatch($op,$p,$token?'Bearer '.$token:'',$ip);}
 function deny($op,$p,$token,$code){try{api($op,$p,$token);$ok=false;}catch(NativeError$e){$ok=$e->errorCode===$code;if(!$ok){throw new RuntimeException($op.' expected '.$code.' got '.$e->errorCode);}}check($ok,$op.' denies '.$code);}
 function uuid(){$h=bin2hex(random_bytes(16));return substr($h,0,8).'-'.substr($h,8,4).'-4'.substr($h,13,3).'-a'.substr($h,17,3).'-'.substr($h,20);}
-function user($suffix,$accept=true){global$container,$prefix,$password;$container['userModel']->create(['username'=>$prefix.'_'.$suffix,'password'=>$password,'role'=>'app-user']);$u=api('auth.login',['username'=>$prefix.'_'.$suffix,'password'=>$password,'deviceName'=>'Finance4 test']);if($accept){api('moderation.acceptPolicy',['policyVersion'=>1],$u['token']);}return$u;}
+function user($suffix,$accept=true){global$container,$prefix,$password;$container['userModel']->create(['username'=>$prefix.'_'.$suffix,'password'=>$password,'role'=>'app-user']);$u=api('auth.login',['username'=>$prefix.'_'.$suffix,'password'=>$password,'deviceName'=>'Finance4 test']);q('INSERT INTO familyhub_email_identities(account_id,email,verified_at,revision) VALUES(?,?,?,1)',[$u['user']['accountId'],$prefix.$suffix.'@fixture.invalid',time()]);if($accept){api('moderation.acceptPolicy',['policyVersion'=>1],$u['token']);}return$u;}
 function scope($kind,$u,$parent=null){return api('scopes.create',['id'=>uuid(),'kind'=>$kind,'name'=>'Synthetic '.$kind,'accessPolicyVersion'=>3,'requestId'=>uuid()]+($parent?['parentScopeId'=>$parent]:[]),$u['token'])['scope'];}
 function invite($s,$recipient,$owner,$role='member'){$i=api('invitations3.create',['scopeId'=>$s['id'],'recipient'=>$recipient['user']['username'],'role'=>$role,'requestId'=>uuid(),'language'=>'sl','accessScope'=>$s['kind']==='project'?'project':'space'],$owner['token']);api('invitations3.accept',['invitationId'=>$i['invitation']['id']],$recipient['token']);}
 function op($scope,$id,$type,$payload,$revision=0){return['scopeId'=>$scope,'operation'=>['opId'=>uuid(),'recordId'=>$id,'type'=>$type,'expectedRevision'=>$revision,'deleted'=>$payload===null,'payload'=>$payload]];}
@@ -21,7 +21,7 @@ $owner=user('owner');$member=user('narrow');$viewer=user('viewer');$foreign=user
 $c=api('capabilities');check($c['features']['organizationFinance']&&$c['financeContractVersions']===[1,2,3]&&$c['organizationFinanceContractVersions']===[1],'explicit finance4 capability and record3 version');
 foreach(['organization','household'] as $kind){
  $parent=scope($kind,$owner);$child=scope('project',$owner,$parent['id']);$sibling=scope('project',$owner,$parent['id']);$other=scope('organization',$owner);
- invite($child,$member,$owner);invite($child,$viewer,$owner,'viewer');
+ invite($child,$member,$owner);q("INSERT INTO familyhub_members(scope_id,user_id,account_id,role,active) VALUES(?,?,?,'viewer',1)",[$child['id'],$viewer['user']['id'],$viewer['user']['accountId']]);
  $aid=uuid();$otherAid=uuid();$legacyAid=uuid();$eid=uuid();$body=account();
  $legacy=op($child['id'],$legacyAid,'financeAccount',account('Legacy project account'));api('finance2.push',$legacy,$owner['token']);
  $parentRequest=op($parent['id'],$aid,'financeAccount',$body);api('finance2.push',$parentRequest,$owner['token']);api('finance2.push',op($other['id'],$otherAid,'financeAccount',$body),$owner['token']);
@@ -30,7 +30,7 @@ foreach(['organization','household'] as $kind){
  $choices=api('finance4.accountChoices',['scopeId'=>$child['id']],$member['token']);
  check($choices['accountScopeId']===$parent['id']&&$choices['accessRevision']===api('finance4.policy',['scopeId'=>$child['id']],$member['token'])['revision'],'account choices are fenced by exact child finance policy revision');
  check(count($choices['accounts'])===1&&array_keys($choices['accounts'][0])===['scopeId','id','name','currency','archived']&&!str_contains(json_encode($choices),'123456'),'project-only choices contain names/currencies without opening balance or owner');
- check(api('finance4.accountChoices',['scopeId'=>$child['id']],$viewer['token'])['accounts']===$choices['accounts'],'project viewer can read same sanitized choices');
+ deny('finance4.accountChoices',['scopeId'=>$child['id']],$viewer['token'],'permission_revoked');
  deny('finance4.pull',['scopeId'=>$parent['id'],'cursor'=>0],$member['token'],'permission_revoked');deny('finance4.accountChoices',['scopeId'=>$child['id']],$foreign['token'],'permission_revoked');
  check(count(api('scopes.list',['includeOrganizations'=>true],$member['token'])['scopes'])===1,'account choices do not confer parent or sibling membership');
  $payload=entry($aid,$parent['id']);$request=op($child['id'],$eid,'financeEntry',$payload);$ack=api('finance4.push',$request,$member['token']);
@@ -51,7 +51,7 @@ foreach(['organization','household'] as $kind){
  foreach([$parent['id'],$child['id']] as $sid){deny('finance2.pull',['scopeId'=>$sid,'cursor'=>0],$owner['token'],'unsupported_version');deny('finance2.audit',['scopeId'=>$sid,'recordId'=>$aid],$owner['token'],'unsupported_version');}
  $bridge=$parentRequest+['operationContractVersion'=>2];check(api('finance4.push',$bridge,$owner['token'])['replayed']===true,'old accepted finance2 body replay preserved after upgrade');
  deny('finance2.push',op($parent['id'],uuid(),'financeAccount',account()),$owner['token'],'unsupported_version');
- deny('finance4.push',op($child['id'],uuid(),'financeEntry',$payload),$viewer['token'],'finance_forbidden');
+ deny('finance4.push',op($child['id'],uuid(),'financeEntry',$payload),$viewer['token'],'permission_revoked');
  deny('finance4.push',op($child['id'],uuid(),'financeEntry',array_replace($payload,['accountScopeId'=>$other['id'],'accountId'=>$otherAid,'ledgerAccountId'=>$otherAid])),$member['token'],'parent_missing');
  deny('finance4.push',op($child['id'],uuid(),'financeEntry',array_replace($payload,['currency'=>'USD'])),$member['token'],'currency_mismatch');
  deny('finance4.push',op($child['id'],uuid(),'financeEntry',array_replace($payload,['accountId'=>uuid(),'ledgerAccountId'=>null])),$member['token'],'parent_missing');

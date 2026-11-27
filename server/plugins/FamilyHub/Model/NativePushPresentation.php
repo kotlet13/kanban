@@ -9,21 +9,21 @@ class NativePushPresentation extends NativeDatabase
         return mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]/u', ' ', (string)$value)), 0, 140);
     }
 
-    public function topic(array $inbox, $language)
+    public function topic(array $inbox, $language, $reminderKind = null)
     {
+        $kind = $inbox['kind'] ?? null;
         $en=$language==='en';
-        if ($inbox['kind'] === NativeCryptoInvitationNotificationV2::KIND) {
+        if ($kind === NativeCryptoInvitationNotificationV2::KIND) {
             return ['title'=>$en?'Invitation accepted':'Povabilo sprejeto',
                 'body'=>$en?'The invited member is awaiting approval, which will be completed when you next open Jivie.':'Povabljen član čaka na odobritev, ki bo opravljena ob naslednjem odprtju'];
         }
-        if (str_starts_with($inbox['kind'],'crypto2.')) {
-            return ['title'=>$inbox['kind']==='crypto2.reminder.due' ? ($en?'Reminder':'Opomnik') : ($en?'Jivie update':'Obvestilo Jivie'), 'body'=>$en?'Open Jivie to view the encrypted content.':'Odprite Jivie za ogled šifrirane vsebine.'];
+        if (!is_string($kind) || str_starts_with($kind, 'crypto2.')) {
+            return NativePushNoticeCopy::presentation($kind, $language, $reminderKind);
         }
         $scope=$this->one('SELECT name FROM familyhub_scopes WHERE id=?',[$inbox['scope_id']]);
         $row=$this->one('SELECT payload,deleted FROM familyhub_records WHERE scope_id=? AND id=? AND type=?',[$inbox['scope_id'],$inbox['target_id'],$inbox['target_type']]);
         $payload=$row && !(int)$row['deleted'] ? json_decode($row['payload'],true) : [];
         $name=$this->label($payload['title']??($payload['name']??''));
-        $kind=$inbox['kind'];
         $title=match($kind) {
             'task.assigned'=>$en?'Task assigned to you':'Dodeljeno vam je opravilo',
             'task.created'=>$en?'Task added':'Dodano opravilo',
@@ -33,7 +33,7 @@ class NativePushPresentation extends NativeDatabase
             'shoppingList.created'=>$en?'Shopping list added':'Dodan nakupovalni seznam',
             'member.joined'=>$en?'New member':'Nov član prostora',
             'idea.created'=>$en?'Idea added':'Dodana ideja',
-            'reminder.due'=>$en?'Reminder':'Opomnik',
+            'reminder.due'=>NativePushNoticeCopy::presentation($kind, $language, $reminderKind)['title'],
             default=>str_ends_with($kind,'.deleted') ? ($en?'Item deleted':'Zapis izbrisan') : match($inbox['target_type']) {
                 'task'=>$en?'Task changed':'Sprememba na opravilu',
                 'project'=>$en?'Project changed':'Sprememba na projektu',

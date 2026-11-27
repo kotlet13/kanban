@@ -42,12 +42,13 @@ class NativeInvitationService extends NativeDatabase
                 if ($scope['kind'] === 'personal') { throw new NativeError('personal_not_shareable', 403); }
                 if ((int)$scope['effective_access_policy_version']===3) { throw new NativeError('client_upgrade_required',409); }
                 $username = $this->username($params['recipientUsername']);
-                if ($username === strtolower($user['username']) || !in_array($params['role'], ['member', 'viewer'], true)) { throw new NativeError('validation_error'); }
+                if ($username === strtolower($user['username'])) { throw new NativeError('validation_error'); }
                 $duration = $params['expiresIn'] ?? 86400;
                 if (!is_int($duration) || $duration < 60 || $duration > 604800) { throw new NativeError('validation_error'); }
                 $hash = $this->hashRequest($operation, $params);
                 $replay = $this->replay($scopeId, $user['id'], $request, $hash);
                 if ($replay) { return ['invitation' => $replay['body']['invitation'], 'token' => null]; }
+                if ($params['role'] !== 'member') { throw new NativeError('validation_error'); }
                 $token = 'fhi1_'.bin2hex(random_bytes(32)); $now = time();
                 $row = ['id' => $this->newUuid(), 'scope_id' => $scopeId, 'recipient_username' => $username,
                         'role' => $params['role'], 'expires_at' => $now + $duration, 'accepted_at' => null, 'revoked_at' => null];
@@ -127,7 +128,7 @@ class NativeInvitationService extends NativeDatabase
         // Refresh invitation after waiting for the scope mutex (critical for races).
         $current = $this->one('SELECT * FROM familyhub_invitations WHERE id=?', [$row['id']]);
         if (!$account || $account['account_id'] !== $row['creator_account_id'] || !$creator || (int)$creator['is_active'] !== 1 ||
-                !$current || $current['revoked_at'] !== null || $current['accepted_at'] !== null || (int)$current['expires_at'] <= time()) {
+                !$current || $current['role'] !== 'member' || $current['revoked_at'] !== null || $current['accepted_at'] !== null || (int)$current['expires_at'] <= time()) {
             throw new NativeError('invitation_invalid', 404);
         }
         return $scope;
@@ -145,11 +146,10 @@ class NativeInvitationService extends NativeDatabase
         $member = $this->one('SELECT * FROM familyhub_members WHERE scope_id=? AND user_id=?', [$row['scope_id'], $user['id']]);
         if (!$member) {
             $this->change('INSERT INTO familyhub_members(scope_id,user_id,account_id,role,active) VALUES(?,?,?,?,1)', [$row['scope_id'], $user['id'], $user['account_id'], $row['role']]);
-        } elseif ((int)$member['active'] !== 1 || $member['account_id'] !== $user['account_id']) {
+        } elseif ((int)$member['active'] !== 1 || $member['account_id'] !== $user['account_id'] || $member['role'] === 'viewer') {
             $this->change('UPDATE familyhub_members SET account_id=?,role=?,active=1 WHERE scope_id=? AND user_id=?', [$user['account_id'], $row['role'], $row['scope_id'], $user['id']]);
         }
         if ((int)($row['invitation_contract']??1)===3) {
-            if ($member && (int)$member['active']===1 && $member['account_id']===$user['account_id'] && $member['role']==='viewer' && $row['role']==='member') { $this->change("UPDATE familyhub_members SET role='member' WHERE scope_id=? AND user_id=?",[$row['scope_id'],$user['id']]); }
             $this->change('UPDATE familyhub_scopes SET access_revision=access_revision+1 WHERE id=?',[$row['scope_id']]);
         }
         (new NativeOrganizationAccess($this->container))->reconcileRevocations((new NativeOrganizationAccess($this->container))->relatedScopeIds($row['scope_id']),$user['account_id']);

@@ -81,8 +81,8 @@ check(data(call('invitations.preview',['token'=>$inv['token']]))['registrationAl
 check(error(call('invitations.accept',['token'=>$inv['token']],$outsider),'invitation_invalid',403),'invitation recipient bound');
 check(data(call('invitations.accept',['token'=>$inv['token']],$recipient))['scope']['role']==='member','existing account accepts native scope');
 check(data(call('invitations.accept',['token'=>$inv['token']],$recipient))['scope']['role']==='member','accept replay preserves membership');
-$viewInv=data(call('invitations.create',['scopeId'=>$scope,'recipientUsername'=>$names['viewer'],'role'=>'viewer','requestId'=>uuid()],$owner));
-data(call('invitations.accept',['token'=>$viewInv['token']],$viewer));
+check(error(call('invitations.create',['scopeId'=>$scope,'recipientUsername'=>$names['viewer'],'role'=>'viewer','requestId'=>uuid()],$owner),'validation_error',422),'new username invitations cannot grant viewer access');
+$pdo->prepare("INSERT INTO familyhub_members(scope_id,user_id,account_id,role,active) VALUES(?,?,?,'viewer',1)")->execute([$scope,$sessions['viewer']['user']['id'],$sessions['viewer']['user']['accountId']]);
 $time='2026-10-04T12:00:00.000Z';$list=uuid();$item=uuid();
 $listPayload=['title'=>'Synthetic list','createdAt'=>$time,'updatedAt'=>$time];
 $listOp=push($scope,$list,'shoppingList',0,$listPayload);
@@ -90,7 +90,7 @@ $first=data(call('sync.push',$listOp,$owner)); check($first['record']['revision'
 $retry=data(call('sync.push',$listOp,$owner));check($retry['replayed'] && $retry['cursor']===$first['cursor'],'lost response retry exact idempotence');
 $altered=$listOp;$altered['operation']['payload']['title']='Changed';check(error(call('sync.push',$altered,$owner),'idempotency_mismatch',409),'op ID cannot change content');
 check(error(call('sync.push',push($scope,uuid(),'shoppingList',0,$listPayload),$viewer),'permission_revoked',403),'viewer cannot write');
-check(call('sync.pull',['scopeId'=>$scope,'cursor'=>0],$viewer)['status']===200,'viewer can pull');
+check(error(call('sync.pull',['scopeId'=>$scope,'cursor'=>0],$viewer),'permission_revoked',403),'retired viewer cannot pull');
 check(error(call('invitations.create',['scopeId'=>$scope,'recipientUsername'=>$names['outsider'],'role'=>'member','requestId'=>uuid()],$recipient),'permission_revoked',403),'member cannot invite');
 $itemPayload=['listId'=>$list,'title'=>'Synthetic item','quantity'=>'2','isChecked'=>false,'createdAt'=>$time,'updatedAt'=>$time];
 check(data(call('sync.push',push($scope,$item,'shoppingItem',0,$itemPayload),$recipient))['record']['revision']===1,'second person adds shopping item');

@@ -224,13 +224,13 @@ sql('UPDATE familyhub_members SET active=0 WHERE scope_id=? AND account_id=?',[$
 foreach($old as $notice)ck($notifications->deliveryVisible($notice)===($notice['recipient_account_id']===$owner['user']['account_id']),'revocation after enqueue hides peer while scheduler remains');
 sql('UPDATE familyhub_members SET active=1 WHERE scope_id=? AND account_id=?',[$sid,$recipient['user']['account_id']]);
 
-[$policySid]=sharedScope($third,$recipient,true,'viewer');
+[$policySid]=sharedScope($third,$recipient,true,'member');
 $task=taskRecord($policySid,$owner,[$recipient['user']['account_id']]);
-denied(fn()=>putReminder($task,$third),'record_edit_forbidden','unrelated policy viewer cannot broadcast task reminders');
-putReminder($task,$third,false);fire($task,[$third['user']['account_id']],'same policy viewer retains historical self-only scheduling');
+denied(fn()=>putReminder($task,$third),'record_edit_forbidden','unrelated policy member cannot broadcast task reminders');
+putReminder($task,$third,false);fire($task,[$third['user']['account_id']],'same policy member retains historical self-only scheduling');
 $task=taskRecord($policySid,$owner,[$third['user']['account_id'],$recipient['user']['account_id']]);putReminder($task,$third);$task=taskRecord($policySid,$owner,[$recipient['user']['account_id']],'task',$task);
 fire($task,[$third['user']['account_id']],'scheduler edit loss before due falls back to own reminder');
-$task=taskRecord($policySid,$owner,[$third['user']['account_id'],$recipient['user']['account_id']]);putReminder($task,$third);fire($task,[$third['user']['account_id'],$recipient['user']['account_id']],'current assigned policy viewer may explicitly schedule peers');
+$task=taskRecord($policySid,$owner,[$third['user']['account_id'],$recipient['user']['account_id']]);putReminder($task,$third);fire($task,[$third['user']['account_id'],$recipient['user']['account_id']],'current assigned policy member may explicitly schedule peers');
 $old=notices($task);$task=taskRecord($policySid,$owner,[$recipient['user']['account_id']],'task',$task);
 foreach($old as $notice)ck($notifications->deliveryVisible($notice)===($notice['recipient_account_id']===$third['user']['account_id']),'scheduler edit loss after enqueue preserves only own delivery');
 

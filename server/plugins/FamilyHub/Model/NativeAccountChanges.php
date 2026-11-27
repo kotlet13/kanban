@@ -89,7 +89,7 @@ class NativeAccountChanges extends NativeDatabase
             LEFT JOIN familyhub_finance_policy f ON f.scope_id=s.id
             LEFT JOIN familyhub_finance_grants g ON g.scope_id=s.id AND g.account_id=?
             WHERE s.deleted_at IS NULL AND (p.id IS NULL OR p.deleted_at IS NULL) AND b.scope_id IS NULL
-              AND (m.scope_id IS NOT NULL OR (pm.scope_id IS NOT NULL AND pb.scope_id IS NULL AND
+              AND (m.role IN (\'owner\',\'member\') OR (pm.role IN (\'owner\',\'member\') AND pb.scope_id IS NULL AND
                 ((p.access_policy_version=3 AND s.kind=\'project\' AND p.kind IN (\'household\',\'organization\')) OR
                  (p.access_policy_version=2 AND p.kind=\'organization\' AND s.kind=\'project\' AND (pm.role=\'owner\' OR l.account_id IS NOT NULL)))))
             ORDER BY s.id LIMIT '.(self::MAX_SCOPES + 1), $args);
@@ -132,6 +132,8 @@ class NativeAccountChanges extends NativeDatabase
                 foreach ($this->iterate($sql, $ids) as $item) {
                     $sid = $item['scope_id'];
                     if (!isset($metadata[$sid][$kind])) { $metadata[$sid][$kind] = hash_init('sha256'); }
+                    // A code-only cutover has no changed SQL revision. Wake managers whose signed roster needs rotation.
+                    if ($kind==='members' && $item['role']==='viewer') { hash_update($metadata[$sid][$kind],"direct-reader-retired\n"); }
                     hash_update($metadata[$sid][$kind], json_encode($item, JSON_THROW_ON_ERROR)."\n");
                 }
             }
@@ -164,12 +166,12 @@ class NativeAccountChanges extends NativeDatabase
         $activeInvitations = [];
         $now = $this->now();
         foreach (['creator_account_id'=>$account, 'recipient_account_id'=>$account] as $column => $value) {
-            foreach ($this->many("SELECT id,scope_id,state,recipient_account_id,replaced_by,expires_at FROM familyhub_crypto_invitations_v2 WHERE ".$column."=? AND state IN ('pending','accepted') AND expires_at>? ORDER BY id LIMIT 1025", [$value,$now]) as $invitation) {
+            foreach ($this->many("SELECT id,scope_id,state,recipient_account_id,replaced_by,expires_at FROM familyhub_crypto_invitations_v2 WHERE ".$column."=? AND role<>'viewer' AND state IN ('pending','accepted') AND expires_at>? ORDER BY id LIMIT 1025", [$value,$now]) as $invitation) {
                 $activeInvitations['crypto:'.$invitation['id']]=$invitation;
             }
         }
         foreach (['creator_account_id'=>$account, 'recipient_account_id'=>$account, 'recipient_username'=>$actor['user']['username']] as $column => $value) {
-            foreach ($this->many('SELECT id,recipient_account_id,expires_at FROM familyhub_invitations WHERE '.$column.'=? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>? ORDER BY id LIMIT 1025', [$value,$now]) as $invitation) {
+            foreach ($this->many('SELECT id,recipient_account_id,expires_at FROM familyhub_invitations WHERE '.$column.'=? AND role<>\'viewer\' AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>? ORDER BY id LIMIT 1025', [$value,$now]) as $invitation) {
                 $activeInvitations['legacy:'.$invitation['id']]=$invitation;
             }
         }

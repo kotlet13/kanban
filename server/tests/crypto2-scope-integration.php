@@ -45,6 +45,7 @@ function grants2($head,$sources,$u,$key,$root,$epoch) {
         send2('crypto2.grants.put',['scopeId'=>$head['scopeId'],'headHash'=>$head['headHash'],'keySourceHeadHash'=>$source['headHash'],'keyId'=>$source['payload']['keyIds'][$domain],'accountId'=>$u['user']['accountId'],'domain'=>$domain,'epoch'=>$source['payload']['epoch'],'expectedGeneration'=>0,'recipients'=>$r],$u,$key);
     }
 }
+if (defined('JIVIE_CRYPTO_TEST_HELPERS_ONLY') && JIVIE_CRYPTO_TEST_HELPERS_ONLY) return;
 $state=call('crypto2.account.status',[],$fresh);
 $space=scope($fresh,'organization');
 

@@ -37,8 +37,9 @@ class NativeFcmTransport
     public static function message(array $job, $serverId)
     {
         $sound=$job['sound']; $en=$job['language']==='en';
+        $kind = $job['kind'] ?? null;
         $group=hash('sha256',$serverId.':'.$job['accountId']);
-        $legacyGroup=hash('sha256',$job['accountId'].':'.$job['groupKey'].':'.$job['kind']);
+        $legacyGroup=hash('sha256',$job['accountId'].':'.$job['groupKey'].':'.(is_string($kind) ? $kind : ''));
         $presentation=$job['presentation']??['title'=>'Jivie','body'=>$en?'You have a new notification.':'Imate novo obvestilo.'];
         $data=['type'=>'familyhub.inbox.v1','serverId'=>$serverId,'accountId'=>$job['accountId'],'notificationId'=>(string)$job['inboxId']];
         $customAndroid=($job['displayVersion']??1)===2 && $job['platform']==='android';
@@ -49,6 +50,14 @@ class NativeFcmTransport
         if ($customAndroid) {
             // Only devices that negotiated display2 can render this data message.
             $message['data']+=['displayVersion'=>'2','title'=>$presentation['title'],'body'=>$presentation['body'],'language'=>$job['language'],'sound'=>$sound?'1':'0'];
+            $eventKind = NativePushNoticeCopy::canonicalKind($kind);
+            if ($eventKind !== null) {
+                $message['data']['eventKind'] = $eventKind;
+            }
+            $reminderKind = NativePushNoticeCopy::reminderKind($eventKind, $job['reminderKind'] ?? null);
+            if ($reminderKind !== null) {
+                $message['data']['reminderKind'] = $reminderKind;
+            }
             $message['android']['priority']='HIGH';
             unset($message['apns']);
         } else {

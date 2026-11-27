@@ -4,7 +4,7 @@ namespace Kanboard\Plugin\FamilyHub\Schema;
 
 use PDO;
 
-const VERSION = 23;
+const VERSION = 24;
 
 function version_1(PDO $pdo)
 {
@@ -137,4 +137,9 @@ function version_22(PDO $pdo)
 function version_23(PDO $pdo)
 {
     RecordPolicySchema::create($pdo,true);
+}
+
+function version_24(PDO $pdo)
+{
+    RetiredReaderRevocations::record($pdo);
 }

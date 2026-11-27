@@ -24,6 +24,7 @@ namespace {
       CREATE TABLE familyhub_email_identities(account_id TEXT PRIMARY KEY,email TEXT,verified_at INTEGER,pending_email TEXT);
       CREATE TABLE familyhub_finance_policy(scope_id TEXT PRIMARY KEY,enabled INTEGER,revision INTEGER,sequence INTEGER,required_contract_version INTEGER);
       CREATE TABLE familyhub_finance_grants(scope_id TEXT,account_id TEXT,access_level TEXT,PRIMARY KEY(scope_id,account_id));
+      CREATE TABLE familyhub_scope_revocations(scope_id TEXT,account_id TEXT,PRIMARY KEY(scope_id,account_id));
       CREATE TABLE familyhub_moderation_blocks(scope_id TEXT,account_id TEXT);
       CREATE TABLE familyhub_organization_leaders(scope_id TEXT,account_id TEXT);
       CREATE TABLE familyhub_payment_events(scope_id TEXT,event_id TEXT);
